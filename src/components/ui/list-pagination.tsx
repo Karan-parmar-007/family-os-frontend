@@ -46,8 +46,8 @@ export function ListPagination({
     >
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-xs text-muted-foreground">
-          Showing {from}–{to} of {total}
-          {safeTotalPages > 1 ? ` · Page ${page} of ${safeTotalPages}` : ''}
+          {from} to {to} of {total}
+          {safeTotalPages > 1 ? `, page ${page} of ${safeTotalPages}` : ''}
         </p>
         {showSizePicker && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">

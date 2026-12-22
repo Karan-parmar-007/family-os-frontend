@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { CheckIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { AmountHint } from '#/components/app/amount-hint'
+import { Field } from '#/components/app/field'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
-import { Label } from '#/components/ui/label'
-import { FosModalOverlay } from '#/components/ui/fos-modal'
+import { FosModalOverlay, FosModalPanel } from '#/components/ui/fos-modal'
 import { CategoryPicker } from '#/components/common/category-picker'
 import { DocumentUploader } from '#/components/common/document-uploader'
 import { FrequencySelector, toSchedule, type Schedule } from '#/components/common/frequency-selector'
@@ -17,10 +19,12 @@ import {
   type MoneyScope,
 } from '#/hooks/api/use-money'
 import { inputToEndOfDayIso, inputToIso, isoToInput, todayInput } from '#/lib/dates'
+import { useLedgerMoney } from '#/hooks/use-ledger-money'
 import { cn } from '#/lib/utils'
 
 export type EntryDialogMode =
-  | { type: 'create' }
+  /** `recurring` opens the dialog on the recurring tab. */
+  | { type: 'create'; recurring?: boolean }
   | { type: 'rule'; rule: MoneyRule }
   | { type: 'event'; event: MoneyEvent }
 
@@ -32,8 +36,72 @@ interface Member {
   email?: string | null
 }
 
-const fieldClass =
-  'mt-1.5 rounded-xl border-[#233554] bg-[#0a192f] text-[#ccd6f6] focus:border-[#64ffda]'
+const END_OPTIONS = [
+  ['never', 'Never'],
+  ['date', 'On a date'],
+  ['count', 'After N times'],
+] as const
+
+const ENTRY_OPTIONS = [
+  ['event', 'One-time'],
+  ['recurring', 'Recurring'],
+] as const
+
+/** The ledger currency's symbol, to sit in front of the amount field. */
+function currencySymbol(code: string | undefined) {
+  if (!code) return ''
+  try {
+    const parts = new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency: code,
+      currencyDisplay: 'narrowSymbol',
+    }).formatToParts(0)
+    return parts.find((part) => part.type === 'currency')?.value ?? ''
+  } catch {
+    return ''
+  }
+}
+
+/** Two or three choices where one is always on. The chosen one is the raised sheet. */
+function Segmented<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+  labelledBy,
+}: {
+  label?: string
+  labelledBy?: string
+  value: T
+  onChange: (value: T) => void
+  options: readonly (readonly [T, string])[]
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      aria-labelledby={labelledBy}
+      className="grid auto-cols-fr grid-flow-col gap-1 rounded-[8px] bg-paper-3 p-1"
+    >
+      {options.map(([option, text]) => (
+        <button
+          key={option}
+          type="button"
+          aria-pressed={value === option}
+          onClick={() => onChange(option)}
+          className={cn(
+            'min-h-9 min-w-0 truncate rounded-[6px] px-2 text-sm font-medium transition-colors duration-150 pointer-coarse:min-h-11',
+            value === option
+              ? 'bg-card text-foreground shadow-card'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 function partyKeys(parties: MoneyParty[] | undefined): string[] {
   const keys = (parties ?? []).map((p) => (p.partyType === 'FAMILY' ? 'FAMILY' : p.userId || ''))
@@ -55,12 +123,15 @@ export function MoneyEntryDialog({
   members: Member[]
   onClose: () => void
 }) {
+  const money = useLedgerMoney()
   const isIncome = kind === 'INCOME'
   const rule = mode.type === 'rule' ? mode.rule : null
   const event = mode.type === 'event' ? mode.event : null
   const source = rule ?? event
 
-  const [entryType, setEntryType] = useState<'event' | 'recurring'>(rule ? 'recurring' : 'event')
+  const [entryType, setEntryType] = useState<'event' | 'recurring'>(
+    rule || (mode.type === 'create' && mode.recurring) ? 'recurring' : 'event',
+  )
   const [name, setName] = useState(source?.name ?? '')
   const [amount, setAmount] = useState(source ? String(source.amount) : '')
   const [categoryId, setCategoryId] = useState<string | null>(source?.categoryId ?? null)
@@ -170,173 +241,178 @@ export function MoneyEntryDialog({
       ? 'Edit entry'
       : `Add ${isIncome ? 'income' : 'expense'}`
 
+  const formId = useId()
+  const partyLabelId = `${formId}-party`
+  const endsLabelId = `${formId}-ends`
+  const symbol = currencySymbol(money.ledger)
+  const partyOptions = [
+    { id: 'FAMILY', label: 'Entire household' },
+    ...members.map((m) => ({ id: m.id, label: m.name || m.email || 'Member' })),
+  ]
+
   return (
     <FosModalOverlay>
-      <div className="my-auto w-full min-w-0 max-w-xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-2xl border border-[#233554]/90 bg-[#112240]/95 p-4 text-[#ccd6f6] shadow-[0_25px_60px_rgba(2,12,27,0.85)] ring-1 ring-white/5 sm:max-h-[88vh] sm:p-7">
-        <div className="border-b border-[#233554]/60 pb-3">
-          <h2 className="text-xl font-bold tracking-tight text-[#e6f1ff]">{title}</h2>
+      <FosModalPanel
+        title={title}
+        onClose={onClose}
+        footer={
+          <>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" form={formId} disabled={saving}>
+              {saving ? 'Saving…' : mode.type === 'create' ? `Add ${isIncome ? 'income' : 'expense'}` : 'Save changes'}
+            </Button>
+          </>
+        }
+      >
+        <form id={formId} onSubmit={submit} className="space-y-4">
           {mode.type === 'create' && (
-            <div className="mt-3.5 flex rounded-xl border border-[#233554] bg-[#0a192f] p-1">
-              {(['event', 'recurring'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setEntryType(t)}
-                  className={cn(
-                    'flex-1 rounded-lg py-2 text-xs font-semibold transition',
-                    entryType === t ? 'bg-[#64ffda] text-[#0a192f] shadow' : 'text-[#8892b0] hover:text-[#ccd6f6]',
-                  )}
-                >
-                  {t === 'event' ? 'One-time' : 'Recurring'}
-                </button>
-              ))}
-            </div>
+            <Segmented label="How often" value={entryType} onChange={setEntryType} options={ENTRY_OPTIONS} />
           )}
-          <p className="mt-2 text-xs text-[#8892b0]">
-            {isRecurring
-              ? 'Posted automatically at 18:00 on each due date. Missed dates are caught up.'
-              : 'Posted to the balance right away.'}
-            {!isIncome && ' If the balance is too low it still posts, and an email goes to '}
-            {!isIncome && (scope === 'FAMILY' ? 'the family head.' : 'you.')}
-          </p>
-        </div>
 
-        <form onSubmit={submit} className="mt-4 space-y-4">
-          <div>
-            <Label className="text-xs text-[#8892b0]">Name</Label>
-            <Input
-              placeholder={isIncome ? 'e.g. Salary, Dividends' : 'e.g. Rent, Groceries'}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className={fieldClass}
-              maxLength={255}
-              required
-            />
-          </div>
-
-          <div>
-            <Label className="text-xs text-[#8892b0]">Amount</Label>
-            <Input
-              type="number"
-              step="0.01"
-              min="0.01"
-              placeholder="0.00"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className={cn(fieldClass, 'font-mono')}
-              required
-            />
-          </div>
-
-          <CategoryPicker
-            scope={scope}
-            categoryType={kind}
-            familyId={familyId}
-            value={categoryId}
-            onSelect={(cat) => setCategoryId(cat?.id ?? null)}
-            label="Category"
-          />
-
-          {scope === 'FAMILY' && mode.type !== 'event' && (
-            <div>
-              <Label className="text-xs text-[#8892b0]">{isIncome ? 'Earned by' : 'Used by'}</Label>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {[{ id: 'FAMILY', label: 'Entire household' }, ...members.map((m) => ({ id: m.id, label: m.name || m.email || 'Member' }))].map(
-                  (opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => toggleParty(opt.id)}
-                      className={cn(
-                        'rounded-lg border px-3 py-1.5 text-xs font-semibold transition',
-                        parties.includes(opt.id)
-                          ? 'border-[#64ffda] bg-[#64ffda]/10 text-[#64ffda]'
-                          : 'border-[#233554] bg-[#0a192f] text-[#8892b0] hover:text-[#ccd6f6]',
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ),
+          <Field label={isRecurring ? 'Amount each time' : 'Amount'} help={<AmountHint value={amount} />}>
+            {({ id }) => (
+              // The amount leads: large, numeric keypad on a phone, focused on open when adding.
+              <div className="flex h-14 items-center gap-2 rounded-[6px] border border-input bg-cotton px-3 transition-[background-color] duration-150 focus-within:outline-2 focus-within:outline-offset-[-3px] focus-within:outline-focus hover:bg-secondary">
+                {symbol && (
+                  <span aria-hidden className="fig shrink-0 text-xl text-muted-foreground">
+                    {symbol}
+                  </span>
                 )}
-              </div>
-            </div>
-          )}
-
-          {isRecurring ? (
-            <>
-              <FrequencySelector value={schedule} onChange={setSchedule} />
-              <div>
-                <Label className="text-xs text-[#8892b0]">{rule ? 'Next date' : 'First date'}</Label>
-                <Input
-                  type="date"
-                  value={nextRunAt}
-                  onChange={(e) => setNextRunAt(e.target.value)}
-                  className={fieldClass}
+                <input
+                  id={id}
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  placeholder="0.00"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  autoFocus={mode.type === 'create'}
+                  className="fig h-full w-full min-w-0 appearance-none bg-transparent text-2xl! font-semibold [-moz-appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
                   required
                 />
               </div>
-              <div>
-                <Label className="text-xs text-[#8892b0]">Ends</Label>
-                <div className="mt-1.5 grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
-                  {(
-                    [
-                      ['never', 'Never'],
-                      ['date', 'On a date'],
-                      ['count', 'After N times'],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setEndMode(value)}
-                      className={cn(
-                        'rounded-lg border px-2 py-1.5 text-xs font-semibold transition',
-                        endMode === value
-                          ? 'border-[#64ffda] bg-[#64ffda]/10 text-[#64ffda]'
-                          : 'border-[#233554] bg-[#0a192f] text-[#8892b0] hover:text-[#ccd6f6]',
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+            )}
+          </Field>
+
+          <Field label="Name">
+            {({ id }) => (
+              <Input
+                id={id}
+                placeholder={isIncome ? 'Salary, dividends' : 'Rent, groceries'}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={255}
+                required
+              />
+            )}
+          </Field>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <CategoryPicker
+              scope={scope}
+              categoryType={kind}
+              familyId={familyId}
+              value={categoryId}
+              onSelect={(cat) => setCategoryId(cat?.id ?? null)}
+              label="Category"
+            />
+            {isRecurring ? (
+              <Field label={rule ? 'Next date' : 'First date'}>
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    type="date"
+                    value={nextRunAt}
+                    onChange={(e) => setNextRunAt(e.target.value)}
+                    required
+                  />
+                )}
+              </Field>
+            ) : (
+              <Field label="Date">
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    type="date"
+                    value={occurredAt}
+                    onChange={(e) => setOccurredAt(e.target.value)}
+                    required
+                  />
+                )}
+              </Field>
+            )}
+          </div>
+
+          {isRecurring && (
+            <>
+              <FrequencySelector value={schedule} onChange={setSchedule} />
+              <div className="min-w-0">
+                <p id={endsLabelId} className="mb-1.5 text-sm font-medium text-foreground">
+                  Ends
+                </p>
+                <Segmented labelledBy={endsLabelId} value={endMode} onChange={setEndMode} options={END_OPTIONS} />
                 {endMode === 'date' && (
                   <Input
                     type="date"
+                    aria-label="End date"
                     value={endAt}
                     min={nextRunAt}
                     onChange={(e) => setEndAt(e.target.value)}
-                    className={fieldClass}
+                    className="mt-2"
                     required
                   />
                 )}
                 {endMode === 'count' && (
-                  <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="mt-2 flex items-center gap-2">
                     <Input
                       type="number"
+                      inputMode="numeric"
+                      aria-label="Number of times"
                       min={1}
                       max={10000}
                       value={maxRuns}
                       onChange={(e) => setMaxRuns(e.target.value)}
-                      className="h-10 w-full rounded-xl border-[#233554] bg-[#0a192f] text-[#ccd6f6] sm:w-28"
+                      className="fig w-24 shrink-0"
                     />
-                    <span className="text-xs text-[#8892b0]">
+                    <span className="min-w-0 text-sm text-muted-foreground">
                       times in total{rule ? ` (${rule.runCount} already posted)` : ''}
                     </span>
                   </div>
                 )}
               </div>
             </>
-          ) : (
-            <div>
-              <Label className="text-xs text-[#8892b0]">Date</Label>
-              <Input
-                type="date"
-                value={occurredAt}
-                onChange={(e) => setOccurredAt(e.target.value)}
-                className={fieldClass}
-                required
-              />
+          )}
+
+          {scope === 'FAMILY' && mode.type !== 'event' && (
+            <div className="min-w-0">
+              <p id={partyLabelId} className="mb-1.5 text-sm font-medium text-foreground">
+                {isIncome ? 'Earned by' : 'Used by'}
+              </p>
+              <div role="group" aria-labelledby={partyLabelId} className="flex flex-wrap gap-2">
+                {partyOptions.map((opt) => {
+                  const on = parties.includes(opt.id)
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggleParty(opt.id)}
+                      className={cn(
+                        'inline-flex min-h-9 min-w-0 max-w-full items-center gap-1.5 rounded-[6px] border px-3 text-sm font-medium transition-colors duration-150 pointer-coarse:min-h-11',
+                        on
+                          ? 'border-primary bg-paper-3 text-foreground'
+                          : 'border-input bg-cotton text-muted-foreground hover:bg-secondary hover:text-foreground',
+                      )}
+                    >
+                      {on && <CheckIcon className="size-3.5 shrink-0" aria-hidden />}
+                      <span className="truncate">{opt.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           )}
 
@@ -349,8 +425,8 @@ export function MoneyEntryDialog({
             }}
             familyId={familyId}
             isPersonal={scope === 'PERSONAL'}
-            label={isIncome ? 'Payslip / proof' : 'Receipt / invoice'}
-            hint="Optional attachment"
+            label={isIncome ? 'Payslip or proof' : 'Receipt or invoice'}
+            hint="Optional. PDF or image, up to 25 MB."
           />
 
           {scope === 'FAMILY' && (
@@ -362,28 +438,17 @@ export function MoneyEntryDialog({
             />
           )}
 
-          <div className="form-actions border-t border-[#233554]/60 pt-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              className="border-[#233554] px-5 text-[#8892b0] hover:text-[#ccd6f6]"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={saving}
-              className={cn(
-                'px-6 font-semibold shadow-md transition',
-                isIncome ? 'bg-[#64ffda] text-[#0a192f] hover:bg-[#64ffda]/90' : 'bg-[#f87171] text-[#0a192f] hover:bg-[#f87171]/90',
-              )}
-            >
-              {saving ? 'Saving…' : 'Save'}
-            </Button>
-          </div>
+          <p className="border-t border-border pt-3 text-xs text-muted-foreground">
+            {isRecurring
+              ? 'Posts automatically at 18:00 on each due date. Missed dates are caught up.'
+              : 'Posts to the balance right away.'}
+            {!isIncome &&
+              ` If the balance is too low it still posts, and an email goes to ${
+                scope === 'FAMILY' ? 'the family head' : 'you'
+              }.`}
+          </p>
         </form>
-      </div>
+      </FosModalPanel>
     </FosModalOverlay>
   )
 }

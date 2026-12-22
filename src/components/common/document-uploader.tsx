@@ -1,15 +1,9 @@
-import { useState, useRef } from 'react'
-import { documentsApi } from '#/lib/api/endpoints/documents'
-import { Label } from '#/components/ui/label'
+import { useId, useRef, useState } from 'react'
+import { ExternalLinkIcon, FileTextIcon, Loader2Icon, UploadIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import {
-  FileTextIcon,
-  UploadCloudIcon,
-  XIcon,
-  ExternalLinkIcon,
-  Loader2Icon,
-  CheckCircle2Icon,
-} from 'lucide-react'
+import { Button } from '#/components/ui/button'
+import { documentsApi } from '#/lib/api/endpoints/documents'
+import { cn } from '#/lib/utils'
 
 export interface DocumentUploaderProps {
   documentId?: string | null
@@ -28,13 +22,14 @@ export function DocumentUploader({
   onDocumentChange,
   familyId,
   isPersonal = false,
-  label = 'Document Attachment',
-  hint = 'Attach receipt, bill, contract, or policy (PDF, Images up to 25MB)',
+  label = 'Document',
+  hint = 'A receipt, bill, contract or policy. PDF or image, up to 25 MB.',
   className = '',
 }: DocumentUploaderProps) {
   const [uploading, setUploading] = useState(false)
   const [attachedName, setAttachedName] = useState<string | null>(documentName || null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const labelId = useId()
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -81,14 +76,13 @@ export function DocumentUploader({
     return documentsApi.contentUrl(familyId, documentId)
   }
 
+  const viewUrl = getDocumentViewUrl()
+
   return (
-    <div className={`space-y-1 ${className}`}>
-      <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-        <Label className="text-xs text-[#8892b0]">
-          {label}
-        </Label>
-        {hint && <span className="text-[10px] text-[#8892b0]/70">{hint}</span>}
-      </div>
+    <div role="group" aria-labelledby={labelId} className={cn('min-w-0', className)}>
+      <p id={labelId} className="mb-1.5 text-sm font-medium text-foreground">
+        {label}
+      </p>
 
       <input
         ref={fileInputRef}
@@ -96,66 +90,58 @@ export function DocumentUploader({
         onChange={handleFileSelect}
         accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx,.txt"
         className="hidden"
+        tabIndex={-1}
+        aria-hidden
       />
 
       {documentId ? (
-        <div className="mt-1.5 flex items-center justify-between rounded-xl border border-[#64ffda]/30 bg-[#64ffda]/5 p-2.5 transition">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="rounded-lg bg-[#64ffda]/10 p-1.5 text-[#64ffda]">
-              <FileTextIcon className="h-4 w-4" />
-            </div>
-            <div className="truncate">
-              <p className="text-xs font-semibold text-[#ccd6f6] truncate">
-                {attachedName || 'Attached Document'}
-              </p>
-              <span className="flex items-center gap-1 text-[10px] text-[#64ffda]">
-                <CheckCircle2Icon className="h-3 w-3" /> Attached & Encrypted
-              </span>
-            </div>
+        <div className="flex items-center gap-1 rounded-[6px] border border-input bg-cotton py-1 pl-3 pr-1">
+          <FileTextIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <div className="ml-2 min-w-0 flex-1 py-1">
+            <p className="truncate text-sm font-medium text-foreground">{attachedName || 'Attached document'}</p>
+            <p className="text-xs text-muted-foreground">Attached and encrypted</p>
           </div>
-
-          <div className="flex items-center gap-1.5 flex-shrink-0">
-            {getDocumentViewUrl() && (
-              <a
-                href={getDocumentViewUrl()!}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-md border border-[#233554] p-1.5 text-[#8892b0] hover:bg-[#112240] hover:text-[#64ffda] transition"
-                title="View / Download Document"
-              >
-                <ExternalLinkIcon className="h-3.5 w-3.5" />
+          {viewUrl && (
+            <Button asChild variant="ghost" size="icon" className="text-muted-foreground">
+              <a href={viewUrl} target="_blank" rel="noreferrer" aria-label="Open the document in a new tab">
+                <ExternalLinkIcon aria-hidden />
               </a>
-            )}
-            <button
-              type="button"
-              onClick={handleRemove}
-              className="rounded-md border border-[#233554] p-1.5 text-[#8892b0] hover:bg-[#112240] hover:text-[#f87171] transition"
-              title="Remove Attachment"
-            >
-              <XIcon className="h-3.5 w-3.5" />
-            </button>
-          </div>
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={handleRemove}
+            aria-label="Remove the attachment"
+            className="text-muted-foreground"
+          >
+            <XIcon aria-hidden />
+          </Button>
         </div>
       ) : (
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={uploading}
-          className="mt-1.5 flex w-full items-center justify-center gap-2.5 rounded-xl border border-dashed border-[#233554] bg-[#0a192f]/50 px-4 py-3 text-xs text-[#8892b0] transition hover:border-[#64ffda]/60 hover:bg-[#0a192f] hover:text-[#ccd6f6] disabled:opacity-50"
+          aria-busy={uploading}
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[6px] border border-dashed border-input px-4 py-2.5 text-sm text-muted-foreground transition-colors duration-150 hover:bg-secondary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-55"
         >
           {uploading ? (
             <>
-              <Loader2Icon className="h-4 w-4 animate-spin text-[#64ffda]" />
-              <span>Uploading document...</span>
+              <Loader2Icon className="size-4 animate-spin" aria-hidden />
+              <span>Uploading…</span>
             </>
           ) : (
             <>
-              <UploadCloudIcon className="h-4 w-4 text-[#64ffda]" />
-              <span>Click to attach document or receipt</span>
+              <UploadIcon className="size-4" aria-hidden />
+              <span>Attach a file</span>
             </>
           )}
         </button>
       )}
+
+      {hint && <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
     </div>
   )
 }

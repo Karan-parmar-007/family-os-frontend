@@ -1,14 +1,22 @@
-import { Link, useLocation } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { ShieldIcon } from 'lucide-react'
 import { Logo } from '#/components/brand/logo'
 import { cn } from '#/lib/utils'
 import { familyNavSections, personalNavSections } from './nav-config'
 import type { NavItem } from './nav-config'
+import { navTarget, useNavActive } from './nav-active'
 import { useAppWorkspace } from '#/hooks/use-app-workspace'
 import { useCurrentUser } from '#/hooks/api/use-current-user'
 import { setStoredWorkspace } from '#/lib/app-context'
 
-function NavLink({
+const adminItem: NavItem = {
+  label: 'Admin',
+  icon: ShieldIcon,
+  getTo: () => '/admin',
+  activePathPrefix: '/admin',
+}
+
+export function NavLink({
   item,
   familyId,
   onNavigate,
@@ -18,65 +26,30 @@ function NavLink({
   onNavigate?: () => void
 }) {
   const Icon = item.icon
-  const location = useLocation()
-  const to = item.getTo(familyId)
-
-  const pathMatches =
-    location.pathname === to ||
-    location.pathname.startsWith(to + '/') ||
-    (item.activePathPrefix
-      ? location.pathname === item.activePathPrefix ||
-        location.pathname.startsWith(item.activePathPrefix + '/')
-      : false)
-
-  const params = new URLSearchParams(location.searchStr || location.search as unknown as string)
-  // TanStack may expose search as object
-  const scopeFromObj =
-    typeof location.search === 'object' && location.search && 'scope' in location.search
-      ? String((location.search as { scope?: string }).scope ?? '')
-      : ''
-  const scopeParam =
-    params.get('scope') ||
-    scopeFromObj ||
-    (params.get('view') === 'personal' ? 'personal' : '') ||
-    (location.pathname.startsWith('/personal') ? 'personal' : 'family')
-
-  const itemScope = item.activeScope ?? item.search?.scope
-  const isActive =
-    pathMatches &&
-    (itemScope === undefined ||
-      scopeParam === itemScope ||
-      (itemScope === 'personal' && location.pathname.startsWith('/personal')))
-
-  const baseClass =
-    'group flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-muted-foreground no-underline transition hover:bg-accent hover:text-foreground'
-  const activeClass = cn(
-    'flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold no-underline',
-    'bg-brand/15 text-foreground shadow-[inset_0_1px_0_var(--glass-highlight)]',
-  )
-
-  const searchStr = item.search
-    ? '?' + new URLSearchParams(item.search).toString()
-    : ''
+  const isActive = useNavActive(item, familyId)
+  const target = navTarget(item, familyId)
 
   return (
-    <a
-      href={`${to}${searchStr}`}
-      onClick={(e) => {
-        e.preventDefault()
-        onNavigate?.()
-        window.history.pushState({}, '', `${to}${searchStr}`)
-        window.dispatchEvent(new PopStateEvent('popstate'))
-      }}
-      className={isActive ? activeClass : baseClass}
+    <Link
+      // Targets are built from the active family id, so they are plain paths.
+      to={target.to as never}
+      search={target.search as never}
+      onClick={onNavigate}
+      aria-current={isActive ? 'page' : undefined}
+      className={cn(
+        'flex min-h-10 items-center gap-3 rounded-[8px] px-3 py-2 text-sm no-underline transition-colors duration-150',
+        isActive
+          ? 'bg-cotton font-semibold text-foreground shadow-card'
+          : 'font-medium text-muted-foreground hover:bg-paper-3 hover:text-foreground',
+      )}
     >
-      <Icon className="size-[1.15rem]" />
-      {item.label}
-    </a>
+      <Icon className={cn('size-[1.1rem] shrink-0', isActive && 'text-brand')} aria-hidden />
+      <span className="truncate">{item.label}</span>
+    </Link>
   )
 }
 
-function WorkspaceSwitcher({
+export function WorkspaceSwitcher({
   workspace,
   onChange,
 }: {
@@ -84,16 +57,21 @@ function WorkspaceSwitcher({
   onChange: (w: 'family' | 'personal') => void
 }) {
   return (
-    <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/30 p-1">
-      {(['family', 'personal'] as const).map((key) => (
+    <div
+      role="group"
+      aria-label="Workspace"
+      className="grid grid-cols-2 gap-1 rounded-[8px] bg-paper-3 p-1"
+    >
+      {(['personal', 'family'] as const).map((key) => (
         <button
           key={key}
           type="button"
+          aria-pressed={workspace === key}
           onClick={() => onChange(key)}
           className={cn(
-            'rounded-lg px-2 py-1.5 text-xs font-semibold capitalize transition',
+            'min-h-9 rounded-[6px] px-2 text-sm font-medium capitalize transition-colors duration-150',
             workspace === key
-              ? 'bg-background text-foreground shadow-sm'
+              ? 'bg-cotton text-foreground shadow-card'
               : 'text-muted-foreground hover:text-foreground',
           )}
         >
@@ -122,9 +100,14 @@ export function SidebarContent({
   const sections = workspace === 'personal' ? personalNavSections : familyNavSections
 
   return (
-    <div className="flex h-full flex-col gap-4 p-4">
-      <div className="space-y-3 px-1 pt-2">
-        <Link to="/families" onClick={onNavigate} className="no-underline">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="space-y-4 px-4 pb-3 pt-4">
+        <Link
+          to={workspace === 'personal' ? '/personal/dashboard' : '/families'}
+          onClick={onNavigate}
+          className="inline-flex rounded-[8px] no-underline"
+          aria-label="Family OS home"
+        >
           <Logo />
         </Link>
         <WorkspaceSwitcher
@@ -137,18 +120,16 @@ export function SidebarContent({
         />
       </div>
 
-      <nav className="flex-1 space-y-6 overflow-y-auto scrollbar-slim">
+      <nav aria-label="Main" className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3 pb-6 pt-1">
         {sections.map((section) => (
           <div key={section.heading}>
-            <p className="kicker mb-2 px-3">{section.heading}</p>
-            <ul className="space-y-1">
+            <p className="mb-1.5 px-3 text-xs font-medium text-muted-foreground">
+              {section.heading}
+            </p>
+            <ul className="space-y-0.5">
               {section.items.map((item) => (
                 <li key={item.routeKey ?? item.label}>
-                  <NavLink
-                    item={item}
-                    familyId={resolvedFamilyId}
-                    onNavigate={onNavigate}
-                  />
+                  <NavLink item={item} familyId={resolvedFamilyId} onNavigate={onNavigate} />
                 </li>
               ))}
             </ul>
@@ -156,18 +137,10 @@ export function SidebarContent({
         ))}
         {user?.is_super_admin && (
           <div>
-            <p className="kicker mb-2 px-3">Platform</p>
-            <ul className="space-y-1">
+            <p className="mb-1.5 px-3 text-xs font-medium text-muted-foreground">Platform</p>
+            <ul className="space-y-0.5">
               <li>
-                <NavLink
-                  item={{
-                    label: 'Admin',
-                    icon: ShieldIcon,
-                    getTo: () => '/admin',
-                    activePathPrefix: '/admin',
-                  }}
-                  onNavigate={onNavigate}
-                />
+                <NavLink item={adminItem} onNavigate={onNavigate} />
               </li>
             </ul>
           </div>

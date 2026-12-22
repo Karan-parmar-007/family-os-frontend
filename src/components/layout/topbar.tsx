@@ -1,14 +1,7 @@
-import { useNavigate } from '@tanstack/react-router'
-import {
-  BellIcon,
-  LogOutIcon,
-  MenuIcon,
-  SearchIcon,
-  UserIcon,
-} from 'lucide-react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { BellIcon, LogOutIcon, MessageCircleIcon, UserIcon, UsersIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { Avatar, AvatarFallback, AvatarImage } from '#/components/ui/avatar'
-import { Badge } from '#/components/ui/badge'
+import { Avatar, AvatarFallback } from '#/components/ui/avatar'
 import { Button } from '#/components/ui/button'
 import {
   DropdownMenu,
@@ -18,7 +11,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu'
+import { LogoMark } from '#/components/brand/logo'
 import { useLogout } from '#/hooks/api/use-auth'
+import { useFamilies } from '#/hooks/api/use-families'
 import { useUnreadNotificationCount } from '#/hooks/api/use-notifications'
 import { useCurrentUser } from '#/hooks/api/use-current-user'
 import { useAppWorkspace } from '#/hooks/use-app-workspace'
@@ -35,16 +30,24 @@ function initialsOf(name?: string | null) {
 }
 
 export function Topbar({
-  onOpenSidebar,
+  familyId,
+  assistantOpen,
+  onOpenAssistant,
 }: {
   familyId?: string
-  onOpenSidebar: () => void
+  assistantOpen: boolean
+  onOpenAssistant: () => void
 }) {
   const { data: user } = useCurrentUser()
   const { data: unread } = useUnreadNotificationCount()
+  const { data: families } = useFamilies()
   const logout = useLogout()
   const navigate = useNavigate()
   const { workspace } = useAppWorkspace()
+
+  const unreadCount = unread?.count ?? 0
+  const family = familyId ? families?.items.find((item) => item.id === familyId) : undefined
+  const context = workspace === 'personal' ? 'Personal' : (family?.name ?? 'Family')
 
   const handleLogout = () => {
     logout.mutate(undefined, {
@@ -57,82 +60,92 @@ export function Topbar({
   }
 
   return (
-    <header className="glass relative z-[2] flex items-center gap-3 rounded-2xl px-3 py-2.5 sm:px-4">
-      <Button
-        variant="ghost"
-        size="icon"
-        className="rounded-full lg:hidden"
-        onClick={onOpenSidebar}
-        aria-label="Open navigation"
-      >
-        <MenuIcon className="size-5" />
-      </Button>
-
-      <div className="relative hidden max-w-sm flex-1 items-center sm:flex">
-        <SearchIcon className="pointer-events-none absolute left-3 size-4 text-muted-foreground" />
-        <input
-          type="search"
-          placeholder="Search anything…"
-          className="h-10 w-full rounded-full border border-border bg-background/40 pl-9 pr-4 text-sm outline-none transition focus:border-brand/60 focus:ring-2 focus:ring-brand/20"
-        />
-      </div>
-
-      <div className="ml-auto flex items-center gap-1.5">
-        <Badge variant="secondary" className="hidden capitalize sm:inline-flex">
-          {workspace}
-        </Badge>
-                <Button
-          variant="ghost"
-          size="icon"
-          className="relative rounded-full text-muted-foreground hover:text-foreground"
-          aria-label="Notifications"
-          onClick={() => navigate({ to: '/notifications' })}
+    <header className="sticky top-0 z-30 border-b border-border bg-background">
+      <div className="mx-auto flex h-[var(--shell-bar)] max-w-[76rem] items-center gap-3 px-4 sm:px-6 lg:px-8">
+        <Link
+          to={workspace === 'personal' ? '/personal/dashboard' : '/families'}
+          className="rounded-[8px] no-underline lg:hidden"
+          aria-label="Family OS home"
         >
-          <BellIcon className="size-[1.15rem]" />
-          {(unread?.count ?? 0) > 0 && (
-            <span className="absolute right-1.5 top-1.5 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-negative px-1 text-[10px] font-bold text-white ring-2 ring-card">
-              {(unread?.count ?? 0) > 9 ? '9+' : unread?.count}
-            </span>
-          )}
-        </Button>
+          <LogoMark className="size-8" />
+        </Link>
+        <p className="min-w-0 truncate text-sm font-medium text-foreground">{context}</p>
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className="ml-1 flex items-center gap-2 rounded-full p-0.5 pr-2 transition hover:bg-accent">
-              <Avatar className="size-8">
-                <AvatarImage src={undefined} />
-                <AvatarFallback className="bg-brand/20 text-xs font-semibold text-brand">
-                  {initialsOf(user?.name)}
-                </AvatarFallback>
-              </Avatar>
-              <span className="hidden text-sm font-medium sm:inline">
-                {user?.name ?? 'Guest'}
-              </span>
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuLabel className="flex flex-col">
-              <span>{user?.name ?? 'Not signed in'}</span>
-              <span className="text-xs font-normal text-muted-foreground">
-                {user?.email ?? '—'}
-              </span>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => navigate({ to: '/profile' })}>
-              <UserIcon className="size-4" />
-              Profile & Settings
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={handleLogout}
-              disabled={logout.isPending}
-            >
-              <LogOutIcon className="size-4" />
-              Sign out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="ml-auto flex items-center gap-1">
+          <Button
+            id="assistant-toggle"
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 px-2.5"
+            aria-expanded={assistantOpen}
+            aria-controls="assistant-panel"
+            onClick={onOpenAssistant}
+          >
+            <MessageCircleIcon className="size-[1.1rem]" aria-hidden />
+            <span>Ask</span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="relative text-muted-foreground hover:text-foreground"
+            aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+            asChild
+          >
+            <Link to="/notifications">
+              <BellIcon className="size-[1.15rem]" aria-hidden />
+              {unreadCount > 0 && (
+                <span className="absolute right-1 top-1 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[0.625rem] font-semibold leading-none text-primary-foreground ring-2 ring-background">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </Link>
+          </Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="ml-1 flex min-h-10 items-center gap-2 rounded-full p-1 transition-colors duration-150 hover:bg-secondary sm:rounded-[8px] sm:pr-2.5"
+                aria-label="Account menu"
+              >
+                <Avatar className="size-8">
+                  <AvatarFallback className="bg-paper-3 text-xs font-semibold text-foreground">
+                    {initialsOf(user?.name)}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="hidden max-w-[10rem] truncate text-sm font-medium sm:inline">
+                  {user?.name ?? 'Account'}
+                </span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuLabel className="flex flex-col">
+                <span className="truncate">{user?.name ?? 'Not signed in'}</span>
+                <span className="truncate text-xs font-normal text-muted-foreground">
+                  {user?.email ?? ''}
+                </span>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => navigate({ to: '/profile' })}>
+                <UserIcon className="size-4" />
+                Profile and settings
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => navigate({ to: '/families' })}>
+                <UsersIcon className="size-4" />
+                Families
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={handleLogout}
+                disabled={logout.isPending}
+              >
+                <LogOutIcon className="size-4" />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
     </header>
   )

@@ -1,5 +1,9 @@
 import { useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
+import { Field } from '#/components/app/field'
+import { ListPanel } from '#/components/app/list'
+import { EmptyState, ErrorState, SkeletonRows } from '#/components/app/states'
 import { Button } from '#/components/ui/button'
 import {
   Dialog,
@@ -10,36 +14,48 @@ import {
   DialogTitle,
 } from '#/components/ui/dialog'
 import { Input } from '#/components/ui/input'
-import { Label } from '#/components/ui/label'
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
   useNotificationAction,
   useNotifications,
+  useUnreadNotificationCount,
 } from '#/hooks/api/use-notifications'
 import { PageBar } from '#/components/ui/list-pagination'
 import { usePagination } from '#/lib/api/pagination'
 import { ApiError, type NotificationItem } from '#/lib/api'
 import { NotificationCard } from './cards'
 
-function formatWhen(iso: string) {
-  return new Date(iso).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
+/** "Mark all read", for the page header. Hidden once nothing is unread. */
+export function MarkAllReadButton() {
+  const markAll = useMarkAllNotificationsRead()
+  const unread = useUnreadNotificationCount()
+  if (unread.data && unread.data.count === 0) return null
+  return (
+    <Button
+      variant="outline"
+      disabled={markAll.isPending}
+      onClick={() =>
+        markAll.mutate(undefined, {
+          onSuccess: () => toast.success('All notifications marked as read'),
+          onError: (err) =>
+            toast.error(err instanceof ApiError ? err.message : 'Failed to mark all as read'),
+        })
+      }
+    >
+      Mark all read
+    </Button>
+  )
 }
 
 export function NotificationCenter({ compact = false }: { compact?: boolean }) {
   const paging = usePagination()
-  const { data, isLoading, isError } = useNotifications(
+  const { data, isLoading, isError, refetch } = useNotifications(
     compact ? 1 : paging.page,
     compact ? 5 : paging.pageSize,
   )
   const act = useNotificationAction()
   const markRead = useMarkNotificationRead()
-  const markAll = useMarkAllNotificationsRead()
   const [delayTarget, setDelayTarget] = useState<NotificationItem | null>(null)
   const [delayDays, setDelayDays] = useState('7')
 
@@ -90,76 +106,63 @@ export function NotificationCenter({ compact = false }: { compact?: boolean }) {
 
   if (isError) {
     return (
-      <p className="text-sm text-muted-foreground">
-        Notifications are not enabled on this server.
-      </p>
+      <ErrorState title="Notifications could not be loaded" onRetry={() => void refetch()}>
+        They may not be turned on for this server. Check your connection and try again.
+      </ErrorState>
     )
   }
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>
+    return <SkeletonRows rows={compact ? 3 : 5} />
   }
 
   const items = data?.items ?? []
 
   if (items.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">You&apos;re all caught up.</p>
+      <EmptyState
+        title="You're all caught up"
+        action={
+          <Button variant="outline" asChild>
+            <Link to="/personal/upcoming">See what is coming up</Link>
+          </Button>
+        }
+      >
+        When scheduled income, an EMI or another planned payment falls due, it appears here for you
+        to confirm, adjust or skip.
+      </EmptyState>
     )
   }
 
   return (
     <>
-      {!compact && (
-        <div className="mb-3 flex justify-end">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={markAll.isPending}
-            onClick={() =>
-              markAll.mutate(undefined, {
-                onSuccess: () => toast.success('All notifications marked as read'),
-                onError: (err) =>
-                  toast.error(
-                    err instanceof ApiError ? err.message : 'Failed to mark all as read',
-                  ),
-              })
-            }
-          >
-            Mark all as read
-          </Button>
-        </div>
-      )}
-      <ul className={compact ? 'space-y-2' : 'space-y-3'}>
+      <ListPanel>
         {items.map((n) => (
           <li key={n.id}>
             <NotificationCard
               notification={n}
               onAction={handleAction}
               pending={act.isPending}
+              extraActions={
+                n.status === 'UNREAD' ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={markRead.isPending}
+                    onClick={() =>
+                      markRead.mutate(n.id, {
+                        onSuccess: () => toast.success('Marked as read'),
+                      })
+                    }
+                  >
+                    Mark read
+                  </Button>
+                ) : undefined
+              }
             />
-            <p className="mt-1 px-1 text-xs text-muted-foreground">
-              {formatWhen(n.createdAt)}
-            </p>
-            {n.status === 'UNREAD' && (
-              <div className="mt-1 px-1">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={markRead.isPending}
-                  onClick={() =>
-                    markRead.mutate(n.id, {
-                      onSuccess: () => toast.success('Marked as read'),
-                    })
-                  }
-                >
-                  Mark read
-                </Button>
-              </div>
-            )}
           </li>
         ))}
-      </ul>
+      </ListPanel>
       {!compact && <PageBar state={paging} data={data} />}
 
       {delayTarget && (
@@ -171,29 +174,30 @@ export function NotificationCenter({ compact = false }: { compact?: boolean }) {
                 How many days should we wait before asking again?
               </DialogDescription>
             </DialogHeader>
-            <form onSubmit={submitDelay} className="space-y-4">
-              <div>
-                <Label htmlFor="delay-days">Delay (days)</Label>
-                <Input
-                  id="delay-days"
-                  type="number"
-                  min={1}
-                  max={90}
-                  value={delayDays}
-                  onChange={(e) => setDelayDays(e.target.value)}
-                  required
-                />
-              </div>
+            <form onSubmit={submitDelay} className="space-y-5">
+              <Field label="Days to wait" help="Between 1 and 90 days.">
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    name="delay-days"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={90}
+                    value={delayDays}
+                    onChange={(e) => setDelayDays(e.target.value)}
+                    className="fig sm:max-w-40"
+                    required
+                  />
+                )}
+              </Field>
               <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setDelayTarget(null)}
-                >
+                <Button type="button" variant="outline" onClick={() => setDelayTarget(null)}>
                   Cancel
                 </Button>
                 <Button type="submit" disabled={act.isPending}>
-                  Confirm
+                  Remind me later
                 </Button>
               </DialogFooter>
             </form>

@@ -1,5 +1,7 @@
-import { Label } from '#/components/ui/label'
+import { useId } from 'react'
 import { Input } from '#/components/ui/input'
+import { NativeSelect } from '#/components/ui/native-select'
+import { cn } from '#/lib/utils'
 
 /** Frequencies the backend schedules on (see app/core/date_advance.py). */
 export type Frequency =
@@ -78,44 +80,45 @@ export function FrequencySelector({
   label = 'Repeats',
   className = '',
 }: FrequencySelectorProps) {
+  const id = useId()
   const unit = UNITS.find((u) => u.value === value.frequency) ?? UNITS[2]
   return (
-    <div className={`space-y-1 ${className}`}>
-      <Label className="text-xs text-[#8892b0]">{label}</Label>
-      <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-[#8892b0]">Every</span>
-          <Input
-            type="number"
-            min={1}
-            max={365}
-            value={value.everyN}
-            onChange={(e) =>
-              onChange({ ...value, everyN: Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 1)) })
-            }
-            className="h-10 w-24 rounded-xl border-[#233554] bg-[#0a192f] text-[#ccd6f6] focus:border-[#64ffda]"
-          />
-        </div>
-        <select
+    <div className={cn('min-w-0', className)}>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-foreground">
+        {label}
+      </label>
+      <div className="flex items-center gap-2">
+        <span className="text-sm text-muted-foreground">Every</span>
+        <Input
+          id={id}
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={365}
+          value={value.everyN}
+          onChange={(e) =>
+            onChange({ ...value, everyN: Math.min(365, Math.max(1, parseInt(e.target.value, 10) || 1)) })
+          }
+          aria-describedby={`${id}-help`}
+          className="fig w-20 shrink-0"
+        />
+        <NativeSelect
+          aria-label="Period"
           value={value.frequency}
           onChange={(e) => onChange({ ...value, frequency: e.target.value as Frequency })}
-          className="h-10 w-full min-w-0 flex-1 rounded-xl border border-[#233554] bg-[#0a192f] px-3 py-1.5 text-base text-[#ccd6f6] focus:border-[#64ffda] focus:outline-hidden sm:text-sm"
+          wrapperClassName="flex-1"
         >
           {UNITS.map((u) => (
-            <option key={u.value} value={u.value} className="bg-[#0a192f] text-[#ccd6f6]">
+            <option key={u.value} value={u.value}>
               {value.everyN === 1 ? u.one : u.many}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
-      <p className="text-[11px] text-[#8892b0]">
+      <p id={`${id}-help`} className="mt-1.5 text-xs text-muted-foreground">
         {frequencyLabel(value.frequency, value.everyN)}. Posts at 18:00 on each due date.
+        {unit.value === 'MONTHLY' && ' Dates past the end of a short month land on its last day.'}
       </p>
-      {unit.value === 'MONTHLY' && (
-        <p className="text-[11px] text-[#8892b0]/80">
-          Dates past the end of a short month land on its last day.
-        </p>
-      )}
     </div>
   )
 }

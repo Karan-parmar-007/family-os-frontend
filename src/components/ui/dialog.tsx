@@ -37,7 +37,7 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        'fixed inset-0 z-[100] bg-[#0a192f]/85 backdrop-blur-md transition-all duration-300 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0',
+        'fixed inset-0 z-[100] bg-ink/40 duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0',
         className,
       )}
       {...props}
@@ -59,7 +59,10 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          'fixed top-[max(0.75rem,env(safe-area-inset-top))] left-1/2 z-[100] flex w-[calc(100%-1.5rem)] min-w-0 max-w-xl -translate-x-1/2 translate-y-0 flex-col gap-4 overflow-y-auto overscroll-contain rounded-2xl border border-[#233554]/90 bg-[#112240]/95 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-[#ccd6f6] shadow-[0_25px_60px_rgba(2,12,27,0.85)] ring-1 ring-white/5 backdrop-blur-xl duration-200 outline-none max-h-[calc(100dvh-1.5rem)] sm:top-1/2 sm:max-h-[min(90dvh,calc(100dvh-2rem))] sm:w-full sm:-translate-y-1/2 sm:p-8 [&>*]:min-w-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+          // Phone: a sheet that rises from the bottom edge. Tablet and up: a centred panel.
+          'fixed inset-x-0 bottom-0 z-[100] flex max-h-[92dvh] w-full min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-[12px] border border-border bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-foreground shadow-xl outline-none duration-200 [&>*]:min-w-0',
+          'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 max-sm:data-[state=closed]:slide-out-to-bottom max-sm:data-[state=open]:slide-in-from-bottom',
+          'sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:max-h-[min(90dvh,calc(100dvh-2rem))] sm:max-w-xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[12px] sm:p-6 sm:data-[state=closed]:zoom-out-95 sm:data-[state=open]:zoom-in-95',
           className,
         )}
         {...props}
@@ -68,7 +71,7 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="absolute top-3 right-3 rounded-md p-1.5 text-[#8892b0] transition-colors hover:bg-[#172a45] hover:text-[#64ffda] focus:outline-hidden disabled:pointer-events-none sm:top-4 sm:right-4 [&_svg]:size-4"
+            className="absolute right-2 top-2 flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-secondary hover:text-foreground disabled:pointer-events-none sm:right-3 sm:top-3 [&_svg]:size-[1.1rem]"
           >
             <XIcon />
             <span className="sr-only">Close</span>
@@ -83,7 +86,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn('flex flex-col gap-1.5 pr-8 text-left', className)}
+      className={cn('flex flex-col gap-1 pr-10 text-left', className)}
       {...props}
     />
   )
@@ -109,7 +112,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.Close asChild>
-          <Button variant="outline" className="border-[#233554] text-[#8892b0] hover:text-[#ccd6f6]">Close</Button>
+          <Button variant="outline">Close</Button>
         </DialogPrimitive.Close>
       )}
     </div>
@@ -123,7 +126,7 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn('text-xl font-bold tracking-tight text-[#e6f1ff]', className)}
+      className={cn('text-lg font-semibold leading-snug text-foreground', className)}
       {...props}
     />
   )
@@ -136,7 +139,7 @@ function DialogDescription({
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn('text-xs text-[#8892b0]', className)}
+      className={cn('text-sm text-muted-foreground', className)}
       {...props}
     />
   )

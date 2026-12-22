@@ -3,7 +3,6 @@ import type { InsuranceListResponse } from '../types'
 
 export type InsuranceUpsertBody = {
   insurance_name: string
-  type: string
   premium_amount: number
   coverage_amount: number
   provider?: string

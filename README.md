@@ -1,3 +1,30 @@
+# Family OS (frontend)
+
+## Local development
+
+Copy `.env.example` to `.env.local` and run under pm2 (see the comments in
+`.env.example`). Current local ports:
+
+| Service | Port |
+| --- | --- |
+| Family OS app (this) | 5178 |
+| Family OS API | 8007 |
+| SSO app | 5175 |
+| SSO API | 8002 |
+
+The browser only ever talks to this app's own origin: the Vite dev server
+forwards `/api/familyos` to `FAMILYOS_API_PROXY` and `/api/auth` to
+`FAMILYOS_AUTH_PROXY`. If either points at the wrong service, every page looks
+signed out. The SSO app must also list this app's origin in its
+`VITE_RETURN_ORIGINS`, or sign-in will not return here.
+
+Signed-in screens render in the browser only (`ssr: false` on the
+`_authenticated` route); the public home page is server-rendered.
+
+Design rules for every screen are in `design.md`.
+
+---
+
 Welcome to your new TanStack Start app!
 
 # Getting Started

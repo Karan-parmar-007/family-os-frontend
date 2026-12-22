@@ -8,7 +8,6 @@ export interface ProfileSummary {
   displayName: string
   personalCurrency: string
   timezone: string
-  personalCode: string
   maxFamilyMemberships: number
 }
 

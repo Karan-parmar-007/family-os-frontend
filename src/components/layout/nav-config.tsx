@@ -6,11 +6,9 @@ import {
   LandmarkIcon,
   Building2Icon,
   ShieldIcon,
-  ArrowLeftRightIcon,
   UsersIcon,
   BellIcon,
   SettingsIcon,
-  UserRoundIcon,
   CalendarClockIcon,
   LockKeyholeIcon,
 } from 'lucide-react'
@@ -104,15 +102,6 @@ export const familyNavSections: NavSection[] = [
         activePathPrefix: '/insurance',
       },
       {
-        label: 'Transfers',
-        icon: ArrowLeftRightIcon,
-        routeKey: 'transfers',
-        getTo: (id) => (id ? `/transfers/${id}` : '/families'),
-        search: { scope: 'family' },
-        activeScope: 'family',
-        activePathPrefix: '/transfers',
-      },
-      {
         label: 'Upcoming',
         icon: CalendarClockIcon,
         routeKey: 'upcoming',
@@ -204,18 +193,6 @@ export const personalNavSections: NavSection[] = [
         getTo: (id) => (id ? `/insurance/${id}?scope=personal` : '/personal/insurance'),
         activeScope: 'personal',
         activePathPrefix: '/insurance',
-      },
-      {
-        label: 'Friends',
-        icon: UserRoundIcon,
-        routeKey: 'personal-friends',
-        getTo: () => '/personal/friends',
-      },
-      {
-        label: 'Transfers',
-        icon: ArrowLeftRightIcon,
-        routeKey: 'personal-transfers',
-        getTo: () => '/personal/transfers',
       },
       {
         label: 'Upcoming',

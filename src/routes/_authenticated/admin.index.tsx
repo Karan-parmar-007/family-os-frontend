@@ -1,6 +1,11 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { CalendarClock, Coins, Home, Users } from 'lucide-react'
+import { ChevronRightIcon } from 'lucide-react'
 import { CronRunButton } from '#/components/common/cron-run-button'
+import { AdminLoadError } from '#/components/admin/admin-kit'
+import { ListPanel } from '#/components/app/list'
+import { Panel, Section } from '#/components/app/page'
+import { Stat, StatRow } from '#/components/app/stat'
+import { SkeletonStats } from '#/components/app/states'
 import { useAdminCurrencies, useAdminFamilies, useAdminUsers } from '#/hooks/api/use-admin'
 
 export const Route = createFileRoute('/_authenticated/admin/')({
@@ -12,65 +17,90 @@ function AdminHomePage() {
   const families = useAdminFamilies()
   const currencies = useAdminCurrencies()
 
-  const cards = [
+  const sections = [
     {
       to: '/admin/users' as const,
       label: 'Users',
       hint: 'Profiles, family caps, cascade delete',
-      icon: Users,
-      count: users.data?.items.length,
+      query: users,
     },
     {
       to: '/admin/families' as const,
       label: 'Families',
       hint: 'Households and cascade delete',
-      icon: Home,
-      count: families.data?.items.length,
+      query: families,
     },
     {
       to: '/admin/currencies' as const,
       label: 'Currencies',
       hint: 'Catalog and USD conversion rates',
-      icon: Coins,
-      count: currencies.data?.items.length,
+      query: currencies,
     },
   ]
 
+  const pending = sections.some((s) => s.query.isPending)
+  const failed = sections.find((s) => s.query.isError)
+
   return (
-    <div className="space-y-6">
-      <section className="rounded-2xl border border-[#233554]/90 bg-[#112240]/90 p-5">
-        <div className="flex items-start gap-3">
-          <div className="rounded-xl border border-[#64ffda]/20 bg-[#64ffda]/10 p-2 text-[#64ffda]">
-            <CalendarClock className="h-5 w-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-semibold text-[#e6f1ff]">Scheduled jobs</h2>
-            <p className="mt-1 text-sm text-[#8892b0]">
-              Recurring money rules and transfer offers apply at 18:00 in each scope timezone.
-              The API also ticks on startup and about every minute. Use these to test immediately.
+    <div className="space-y-8 sm:space-y-10">
+      {pending ? (
+        <SkeletonStats count={3} />
+      ) : failed && sections.every((s) => s.query.isError) ? (
+        <AdminLoadError
+          what="Platform totals"
+          error={failed.query.error}
+          onRetry={() => sections.forEach((s) => void s.query.refetch())}
+        />
+      ) : (
+        <StatRow>
+          {sections.map(({ label, query }) => (
+            <Stat
+              key={label}
+              label={label}
+              value={
+                query.data ? (
+                  query.data.total
+                ) : (
+                  <span className="text-base font-normal text-muted-foreground">Not loaded</span>
+                )
+              }
+            />
+          ))}
+        </StatRow>
+      )}
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+        <Section title="Scheduled jobs">
+          <Panel>
+            <p className="max-w-[62ch] text-sm text-muted-foreground">
+              Recurring money rules apply at 18:00 in each scope&apos;s time
+              zone. The API also runs them on startup and about every minute. Run them now to test
+              a change straight away.
             </p>
             <div className="mt-4">
               <CronRunButton />
             </div>
-          </div>
-        </div>
-      </section>
+          </Panel>
+        </Section>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        {cards.map(({ to, label, hint, icon: Icon, count }) => (
-          <Link
-            key={to}
-            to={to}
-            className="rounded-2xl border border-[#233554]/90 bg-[#112240]/90 p-4 no-underline transition hover:border-[#64ffda]/40"
-          >
-            <Icon className="h-5 w-5 text-[#64ffda]" />
-            <p className="mt-3 text-base font-semibold text-[#e6f1ff]">{label}</p>
-            <p className="mt-1 text-xs text-[#8892b0]">{hint}</p>
-            <p className="mt-3 font-mono text-sm text-[#64ffda]">
-              {typeof count === 'number' ? count : '—'}
-            </p>
-          </Link>
-        ))}
+        <Section title="Manage">
+          <ListPanel>
+            {sections.map(({ to, label, hint }) => (
+              <li key={to}>
+                <Link
+                  to={to}
+                  className="flex min-h-11 items-center gap-3 px-4 py-3 no-underline transition-colors duration-150 hover:bg-paper"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-foreground">{label}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{hint}</span>
+                  </span>
+                  <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                </Link>
+              </li>
+            ))}
+          </ListPanel>
+        </Section>
       </div>
     </div>
   )

@@ -10,7 +10,7 @@ import { Toaster as Sonner } from 'sonner'
 import type { ToasterProps } from 'sonner'
 
 function useDocumentTheme(): ToasterProps['theme'] {
-  const [theme, setTheme] = useState<ToasterProps['theme']>('dark')
+  const [theme, setTheme] = useState<ToasterProps['theme']>('light')
 
   useEffect(() => {
     const root = document.documentElement

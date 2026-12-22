@@ -38,7 +38,6 @@ export function useCurrentUser() {
           is_super_admin: isAppAdmin(session.ssoUser, SSO_APP_ID),
           preferred_currency: profile?.personalCurrency ?? 'USD',
           personal_currency: profile?.personalCurrency ?? 'USD',
-          friend_code: profile?.personalCode,
           created_at: '',
         }
       } catch (error) {

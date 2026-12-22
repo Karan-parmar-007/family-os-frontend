@@ -1,31 +1,59 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
-import { PageBar } from '#/components/ui/list-pagination'
+import { toast } from 'sonner'
+import { AdminLoadError, AdminSearch, ConfirmDialog, RowMenu } from '#/components/admin/admin-kit'
+import { Field } from '#/components/app/field'
+import { Panel } from '#/components/app/page'
+import { EmptyState, SkeletonRows } from '#/components/app/states'
+import { Button } from '#/components/ui/button'
+import { FosModalOverlay, FosModalPanel } from '#/components/ui/fos-modal'
 import { Input } from '#/components/ui/input'
+import { PageBar } from '#/components/ui/list-pagination'
 import { useDebounced } from '#/hooks/use-debounced'
 import { usePagination } from '#/lib/api/pagination'
-import { Edit2, Trash2 } from 'lucide-react'
-import { toast } from 'sonner'
 import {
   useAdminDeleteUser,
   useAdminUpdateUserCap,
   useAdminUsers,
 } from '#/hooks/api/use-admin'
+import type { AdminUserSummary } from '#/lib/api/endpoints/admin'
 
 export const Route = createFileRoute('/_authenticated/admin/users')({
   component: AdminUsersPage,
 })
 
+function FamilyChips({ user }: { user: AdminUserSummary }) {
+  if (user.families.length === 0) return null
+  return (
+    <span className="mt-1 flex flex-wrap gap-1">
+      {user.families.map((f) => (
+        <span
+          key={f.id}
+          className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-[6px] bg-secondary px-1.5 py-0.5 text-xs text-foreground"
+        >
+          <span className="truncate">{f.name}</span>
+          {f.isFamilyManager && <span className="shrink-0 text-muted-foreground">head</span>}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 function AdminUsersPage() {
   const [q, setQ] = useState('')
   const search = useDebounced(q.trim())
   const paging = usePagination(search)
-  const { data, isLoading } = useAdminUsers(paging.page, paging.pageSize, search)
+  const { data, isLoading, isError, error, refetch } = useAdminUsers(
+    paging.page,
+    paging.pageSize,
+    search,
+  )
   const updateCap = useAdminUpdateUserCap()
   const deleteUser = useAdminDeleteUser()
 
   const [editingUserId, setEditingUserId] = useState<string | null>(null)
   const [editingCap, setEditingCap] = useState<number>(2)
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null)
 
   const handleSaveCap = async (userId: string) => {
     try {
@@ -37,223 +65,182 @@ function AdminUsersPage() {
     }
   }
 
-  const handleDeleteUser = async (userId: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to delete user "${name}"? This will permanently wipe their personal Family OS data.`)) {
-      return
-    }
+  // Asked first in the confirmation dialog below.
+  const handleDeleteUser = async (userId: string) => {
     try {
       await deleteUser.mutateAsync(userId)
       toast.success('User deleted successfully')
+      setDeleting(null)
     } catch (err: any) {
       toast.error(err?.message || 'Failed to delete user')
     }
   }
 
+  const editingUser = data?.items.find((u) => u.id === editingUserId)
+
   return (
     <div>
-      <Input
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="Search name or email"
-        className="mb-3 w-full border-[#233554] bg-[#0a192f] text-[#ccd6f6] sm:max-w-sm"
-      />
+      <div className="mb-3">
+        <AdminSearch value={q} onChange={setQ} label="Search name or email" />
+      </div>
+
       {isLoading ? (
-        <div className="text-center py-12 text-[#8892b0] font-mono text-sm">Loading users...</div>
+        <SkeletonRows rows={6} />
+      ) : isError ? (
+        <AdminLoadError what="Users" error={error} onRetry={() => void refetch()} />
+      ) : !data || data.items.length === 0 ? (
+        <EmptyState
+          title={search ? 'No users match' : 'No users yet'}
+          action={
+            search ? (
+              <Button variant="outline" onClick={() => setQ('')}>
+                Clear search
+              </Button>
+            ) : undefined
+          }
+        >
+          {search
+            ? `Nobody's name or email contains "${search}".`
+            : 'People appear here once they sign in and finish setting up their profile.'}
+        </EmptyState>
       ) : (
-        <>
-        <div className="space-y-3 lg:hidden">
-          {data?.items.length === 0 && (
-            <p className="rounded-2xl border border-dashed border-[#233554] p-8 text-center text-sm text-[#8892b0]">No users match.</p>
-          )}
-          {data?.items.map((u) => (
-            <article key={u.id} className="rounded-2xl border border-[#172a45] bg-[#112240] p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-white">{u.displayName}</p>
-                  <p className="break-all font-mono text-xs text-[#8892b0]">{u.email}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteUser(u.id, u.displayName)}
-                  className="shrink-0 rounded-lg p-1.5 text-red-400 hover:bg-red-500/10"
-                  title="Delete user"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                <div>
-                  <dt className="text-[#8892b0]">Code</dt>
-                  <dd className="font-mono text-[#64ffda]">{u.personalCode}</dd>
-                </div>
-                <div>
-                  <dt className="text-[#8892b0]">Currency</dt>
-                  <dd className="font-mono text-white">{u.personalCurrency}</dd>
-                </div>
-                <div className="col-span-2">
-                  <dt className="text-[#8892b0]">Timezone</dt>
-                  <dd className="break-all text-white">{u.timezone}</dd>
-                </div>
-              </dl>
-              <div className="mt-3 flex flex-wrap gap-1">
-                {u.families.map((f) => (
-                  <span
-                    key={f.id}
-                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
-                      f.isFamilyManager
-                        ? 'border-[#64ffda]/30 bg-[#64ffda]/10 text-[#64ffda]'
-                        : 'border-[#233554] bg-[#172a45]/40 text-[#8892b0]'
-                    }`}
-                  >
-                    {f.name} {f.isFamilyManager ? '(Head)' : ''}
-                  </span>
-                ))}
-              </div>
-              <div className="mt-3 border-t border-[#172a45] pt-3">
-                {editingUserId === u.id ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="number"
-                      min="1"
-                      max="50"
-                      value={editingCap}
-                      onChange={(e) => setEditingCap(parseInt(e.target.value) || 1)}
-                      className="h-10 w-24 rounded border border-[#64ffda] bg-[#0a192f] px-2 font-mono text-sm text-white"
-                    />
-                    <button type="button" onClick={() => handleSaveCap(u.id)} className="font-mono text-xs text-[#64ffda]">Save</button>
-                    <button type="button" onClick={() => setEditingUserId(null)} className="font-mono text-xs text-[#8892b0]">Cancel</button>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="text-[#8892b0]">
-                      Families <span className="font-semibold text-white">{u.familyCount}</span> / cap{' '}
-                      <span className="font-mono font-semibold text-white">{u.maxFamilyMemberships}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingUserId(u.id)
-                        setEditingCap(u.maxFamilyMemberships)
-                      }}
-                      className="inline-flex items-center gap-1 text-[#8892b0] hover:text-[#64ffda]"
-                    >
-                      <Edit2 className="h-3.5 w-3.5" /> Edit cap
-                    </button>
-                  </div>
-                )}
-              </div>
-            </article>
-          ))}
-        </div>
-        <div className="hidden bg-[#112240] border border-[#172a45] rounded-2xl overflow-hidden shadow-xl lg:block">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-[#ccd6f6]">
-              <thead className="bg-[#0a192f]/80 text-[11px] font-mono uppercase text-[#8892b0] border-b border-[#172a45]">
+        <Panel padded={false}>
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
                 <tr>
-                  <th className="px-6 py-3.5">User</th>
-                  <th className="px-6 py-3.5">Code</th>
-                  <th className="px-6 py-3.5">Currency / TZ</th>
-                  <th className="px-6 py-3.5">Families</th>
-                  <th className="px-6 py-3.5">Membership Cap</th>
-                  <th className="px-6 py-3.5 text-right">Actions</th>
+                  <th scope="col">User</th>
+                  <th scope="col" className="max-lg:hidden">Currency and time zone</th>
+                  <th scope="col" className="max-sm:hidden">Families</th>
+                  <th scope="col" className="num">Family cap</th>
+                  <th scope="col" className="relative w-12">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#172a45]/60 font-sans">
-                {data?.items.map((u) => (
-                  <tr key={u.id} className="hover:bg-[#172a45]/20 transition-colors">
-                    <td className="px-6 py-4">
-                      <div className="font-medium text-white">{u.displayName}</div>
-                      <div className="text-xs text-[#8892b0] font-mono">{u.email}</div>
+              <tbody>
+                {data.items.map((u) => (
+                  <tr key={u.id}>
+                    <td className="w-full max-w-0 sm:max-w-[18rem]">
+                      <span className="block truncate font-medium">{u.displayName}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{u.email}</span>
+                      <span className="block truncate text-xs text-muted-foreground lg:hidden">
+                        {u.personalCurrency}, {u.timezone}
+                      </span>
+                      <span className="sm:hidden">
+                        <FamilyChips user={u} />
+                      </span>
                     </td>
-                    <td className="px-6 py-4 font-mono text-xs text-[#64ffda]">
-                      {u.personalCode}
+                    <td className="whitespace-nowrap max-lg:hidden">
+                      {u.personalCurrency}
+                      <span className="block text-xs text-muted-foreground">{u.timezone}</span>
                     </td>
-                    <td className="px-6 py-4 text-xs">
-                      <span className="font-mono text-white">{u.personalCurrency}</span>
-                      <span className="text-[#8892b0] ml-2">({u.timezone})</span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="text-xs">
-                        <span className="font-semibold text-white">{u.familyCount}</span>
-                        <span className="text-[#8892b0]"> / {u.maxFamilyMemberships} families</span>
-                      </div>
-                      <div className="flex flex-wrap gap-1 mt-1">
-                        {u.families.map((f) => (
-                          <span
-                            key={f.id}
-                            className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
-                              f.isFamilyManager
-                                ? 'bg-[#64ffda]/10 border-[#64ffda]/30 text-[#64ffda]'
-                                : 'bg-[#172a45]/40 border-[#233554] text-[#8892b0]'
-                            }`}
-                          >
-                            {f.name} {f.isFamilyManager ? '(Head)' : ''}
-                          </span>
-                        ))}
+                    <td className="max-sm:hidden">
+                      <div className="w-[12rem] lg:w-[16rem]">
+                        <span className="text-sm">
+                          {u.familyCount === 0
+                            ? 'None'
+                            : `${u.familyCount} ${u.familyCount === 1 ? 'family' : 'families'}`}
+                        </span>
+                        <FamilyChips user={u} />
                       </div>
                     </td>
-                    <td className="px-6 py-4">
-                      {editingUserId === u.id ? (
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="number"
-                            min="1"
-                            max="50"
-                            value={editingCap}
-                            onChange={(e) => setEditingCap(parseInt(e.target.value) || 1)}
-                            className="w-16 px-2 py-1 bg-[#0a192f] border border-[#64ffda] rounded text-white text-xs font-mono"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleSaveCap(u.id)}
-                            className="text-xs font-mono text-[#64ffda] hover:underline"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingUserId(null)}
-                            className="text-xs font-mono text-[#8892b0] hover:underline"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-semibold text-white">{u.maxFamilyMemberships}</span>
-                          <button
-                            type="button"
-                            onClick={() => {
+                    <td className="num">
+                      <span className="fig">
+                        {u.familyCount} of {u.maxFamilyMemberships}
+                      </span>
+                    </td>
+                    <td className="text-right">
+                      <RowMenu
+                        label={`Actions for ${u.displayName}`}
+                        actions={[
+                          {
+                            label: 'Edit family cap',
+                            onSelect: () => {
                               setEditingUserId(u.id)
                               setEditingCap(u.maxFamilyMemberships)
-                            }}
-                            className="text-[#8892b0] hover:text-[#64ffda] transition-colors"
-                            title="Edit family membership cap"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteUser(u.id, u.displayName)}
-                        className="text-red-400 hover:text-red-300 p-1.5 rounded-lg hover:bg-red-500/10 transition-colors"
-                        title="Delete user"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                            },
+                          },
+                          {
+                            label: 'Delete user',
+                            destructive: true,
+                            onSelect: () => setDeleting({ id: u.id, name: u.displayName }),
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
-        </>
+        </Panel>
       )}
       <PageBar state={paging} data={data} />
+
+      {editingUserId && (
+        <FosModalOverlay>
+          <FosModalPanel
+            size="sm"
+            title="Family membership cap"
+            description={editingUser ? `How many families ${editingUser.displayName} may belong to.` : undefined}
+            onClose={() => setEditingUserId(null)}
+            footer={
+              <>
+                <Button variant="outline" onClick={() => setEditingUserId(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  form="admin-cap-form"
+                  disabled={updateCap.isPending}
+                >
+                  {updateCap.isPending ? 'Saving…' : 'Save cap'}
+                </Button>
+              </>
+            }
+          >
+            <form
+              id="admin-cap-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void handleSaveCap(editingUserId)
+              }}
+            >
+              <Field
+                label="Maximum families"
+                help={editingUser ? `Currently in ${editingUser.familyCount}. Between 1 and 50.` : 'Between 1 and 50.'}
+              >
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    max="50"
+                    value={editingCap}
+                    onChange={(e) => setEditingCap(parseInt(e.target.value) || 1)}
+                    className="fig sm:max-w-32"
+                  />
+                )}
+              </Field>
+            </form>
+          </FosModalPanel>
+        </FosModalOverlay>
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete ${deleting.name}?`}
+          confirmLabel="Delete user"
+          pending={deleteUser.isPending}
+          onConfirm={() => void handleDeleteUser(deleting.id)}
+          onClose={() => setDeleting(null)}
+        >
+          This permanently wipes their personal Family OS data. It cannot be undone.
+        </ConfirmDialog>
+      )}
     </div>
   )
 }

@@ -37,7 +37,6 @@ export const schedulerApi = {
   runNow(force = false) {
     return apiFetch<{
       moneyRulesApplied: number
-      transferOffers: number
       forced: boolean
     }>('/api/familyos/cron/run', {
       method: 'POST',

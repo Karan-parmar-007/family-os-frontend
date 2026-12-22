@@ -1,9 +1,9 @@
-import { useState } from 'react'
-import { PlusIcon } from 'lucide-react'
+import { useId, useState } from 'react'
+import { PlusIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
-import { Label } from '#/components/ui/label'
+import { NativeSelect } from '#/components/ui/native-select'
 import { cn } from '#/lib/utils'
 import {
   useCategories,
@@ -27,6 +27,10 @@ interface CategoryPickerProps {
   allowClear?: boolean
 }
 
+/**
+ * Pick a category, or make one without leaving the form: "New" opens a name
+ * field under the list. With no categories yet the name field is already open.
+ */
 export function CategoryPicker({
   scope,
   categoryType,
@@ -38,13 +42,17 @@ export function CategoryPicker({
   className = '',
   allowClear = true,
 }: CategoryPickerProps) {
+  const selectId = useId()
   const [draft, setDraft] = useState('')
+  const [adding, setAdding] = useState(false)
   const { data, isLoading, isError, error } = useCategories({ scope, categoryType, familyId, pageSize: 100 })
   const { create } = useCategoryMutations()
   const categories = data?.items ?? []
   const selected = categories.find(
     (c) => c.id === value || c.name.toLowerCase() === (value || '').toLowerCase(),
   )
+  const none = !isLoading && !isError && categories.length === 0
+  const showDraft = adding || none
 
   const add = async () => {
     const name = draft.trim()
@@ -53,6 +61,7 @@ export function CategoryPicker({
     if (existing) {
       onSelect({ id: existing.id, name: existing.name })
       setDraft('')
+      setAdding(false)
       return
     }
     try {
@@ -60,70 +69,109 @@ export function CategoryPicker({
       toast.success(`Category "${created.name}" added`)
       onSelect({ id: created.id, name: created.name })
       setDraft('')
+      setAdding(false)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not add the category')
     }
   }
 
   return (
-    <div className={cn('space-y-2', className)}>
-      {label && <Label className="text-xs text-[#8892b0]">{label}</Label>}
+    <div className={cn('min-w-0', className)}>
+      {label && (
+        <label htmlFor={selectId} className="mb-1.5 block text-sm font-medium text-foreground">
+          {label}
+        </label>
+      )}
 
-      <select
-        value={selected?.id ?? ''}
-        disabled={isLoading}
-        onChange={(e) => {
-          const id = e.target.value
-          if (!id) {
-            onSelect(null)
-            return
-          }
-          const cat = categories.find((c) => c.id === id)
-          if (cat) onSelect({ id: cat.id, name: cat.name })
-        }}
-        className="h-10 w-full min-w-0 max-w-full rounded-xl border border-[#233554] bg-[#0a192f] px-3 text-base text-[#ccd6f6] outline-none focus:border-[#64ffda] sm:text-sm"
-      >
-        {allowClear && <option value="">{isLoading ? 'Loading categories…' : 'None'}</option>}
-        {!allowClear && !selected && <option value="">Select a category</option>}
-        {categories.map((cat) => (
-          <option key={cat.id} value={cat.id}>
-            {cat.name}
-          </option>
-        ))}
-      </select>
+      <div className="flex gap-2">
+        <NativeSelect
+          id={selectId}
+          aria-label={label ? undefined : 'Category'}
+          value={selected?.id ?? ''}
+          disabled={isLoading}
+          onChange={(e) => {
+            const id = e.target.value
+            if (!id) {
+              onSelect(null)
+              return
+            }
+            const cat = categories.find((c) => c.id === id)
+            if (cat) onSelect({ id: cat.id, name: cat.name })
+          }}
+          wrapperClassName="flex-1"
+          className="pointer-coarse:h-11"
+        >
+          {allowClear && <option value="">{isLoading ? 'Loading categories…' : 'None'}</option>}
+          {!allowClear && !selected && <option value="">Select a category</option>}
+          {categories.map((cat) => (
+            <option key={cat.id} value={cat.id}>
+              {cat.name}
+            </option>
+          ))}
+        </NativeSelect>
+        {!showDraft && (
+          <Button type="button" variant="outline" onClick={() => setAdding(true)} className="h-10">
+            <PlusIcon aria-hidden />
+            New
+          </Button>
+        )}
+      </div>
 
       {isError && (
-        <p className="text-xs text-[#f87171]">{error instanceof Error ? error.message : 'Could not load categories'}</p>
+        <p role="alert" className="mt-1.5 text-xs text-negative">
+          {error instanceof Error ? error.message : 'Could not load categories'}
+        </p>
       )}
-      {!isLoading && !isError && categories.length === 0 && (
-        <p className="text-xs text-[#8892b0]">No categories yet. Add one below.</p>
-      )}
+      {none && <p className="mt-1.5 text-xs text-muted-foreground">No categories yet. Add the first one below.</p>}
 
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <Input
-          value={draft}
-          maxLength={64}
-          placeholder={placeholder}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              e.stopPropagation()
-              void add()
-            }
-          }}
-          className="h-10 min-w-0 rounded-xl border-[#233554] bg-[#0a192f] text-[#ccd6f6]"
-        />
-        <Button
-          type="button"
-          disabled={!draft.trim() || create.isPending}
-          onClick={() => void add()}
-          className="h-10 w-full shrink-0 bg-[#64ffda] text-[#0a192f] hover:bg-[#64ffda]/90 sm:w-auto"
-        >
-          <PlusIcon className="mr-1 size-3.5" />
-          {create.isPending ? 'Adding…' : 'Add'}
-        </Button>
-      </div>
+      {showDraft && (
+        <div className="mt-2 flex gap-2">
+          <Input
+            autoFocus={adding}
+            aria-label="New category name"
+            value={draft}
+            maxLength={64}
+            placeholder={placeholder}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                e.stopPropagation()
+                void add()
+              } else if (e.key === 'Escape' && adding) {
+                e.stopPropagation()
+                setDraft('')
+                setAdding(false)
+              }
+            }}
+            className="flex-1 pointer-coarse:h-11"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!draft.trim() || create.isPending}
+            onClick={() => void add()}
+            className="h-10"
+          >
+            {create.isPending ? 'Adding…' : 'Add'}
+          </Button>
+          {adding && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Cancel the new category"
+              onClick={() => {
+                setDraft('')
+                setAdding(false)
+              }}
+              className="size-10 text-muted-foreground"
+            >
+              <XIcon aria-hidden />
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

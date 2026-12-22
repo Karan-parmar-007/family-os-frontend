@@ -1,441 +1,276 @@
 import { useState } from 'react'
-import { Button } from '#/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '#/components/ui/dialog'
-import { Badge } from '#/components/ui/badge'
-import { Input } from '#/components/ui/input'
-import { Label } from '#/components/ui/label'
-import { formatCurrency } from '#/lib/format'
-import type { DebtPaymentEvent, DebtSummary } from '#/lib/api/types'
-import { FileTextIcon, DownloadIcon, EyeIcon } from 'lucide-react'
-import { documentsApi } from '#/lib/api'
+import { PencilIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
-import { useCurrentUser } from '#/hooks/api/use-current-user'
-import { checkLogDocAccess } from '#/lib/documents/log-document-actions'
-import {
-  canApplyPartPayment,
-  hasFullDebtView,
-  isDebtOwner,
-} from '#/lib/debt/permissions'
-import { payerLabel } from '#/lib/debt/labels'
+import { Money } from '#/components/app/money'
+import { Panel, Section } from '#/components/app/page'
+import { Stat, StatRow } from '#/components/app/stat'
+import { EmptyState, ErrorState, SkeletonRows } from '#/components/app/states'
+import { Button } from '#/components/ui/button'
+import { FosModalOverlay, FosModalPanel } from '#/components/ui/fos-modal'
+import { useLedgerMoney } from '#/hooks/use-ledger-money'
+import { useDebt, useDebtMutations, type DebtChange, type DebtPayment } from './debt-api'
+import { PaymentDialog } from './payment-dialog'
 
-type DefaultEntry = {
-  id: string
-  reason: string
-  amount: number
-  fineAmount: number
-  status: string
-  periodKey: string
+function longDate(value: string) {
+  const parsed = new Date(value.length === 10 ? `${value}T00:00:00` : value)
+  if (Number.isNaN(parsed.getTime())) return value
+  return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-type MemberOption = { id: string; name: string }
-type FamilyOption = { id: string; name: string }
+function kindLabel(source: string) {
+  if (source === 'OPENING') return 'Opening'
+  if (source === 'EMI') return 'EMI'
+  return 'Payment'
+}
 
-type Props = {
-  debt: DebtSummary | null
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  familyId: string
-  familyName?: string
-  members?: MemberOption[]
-  otherFamilies?: FamilyOption[]
-  loading?: boolean
-  defaults?: DefaultEntry[]
-  totalOpen?: number
-  paymentEvents?: DebtPaymentEvent[]
-  onPartPayment: () => void
-  onContribute: (amount: number) => void
-  onEdit: () => void
-  onSettle: (defaultId: string) => void
-  onWaive: (defaultId: string) => void
-  contributePending?: boolean
-  /** When true, scroll/focus the contribute box on open */
-  focusContribute?: boolean
+function historyLine(change: DebtChange, format: (value: number) => string) {
+  const before = change.amountBefore != null ? format(change.amountBefore) : ''
+  const after = change.amountAfter != null ? format(change.amountAfter) : ''
+  if (change.kind === 'CREATED') return `Debt added with a total of ${after}`
+  if (change.kind === 'AMOUNT_CHANGED') return `Total changed from ${before} to ${after}`
+  if (change.kind === 'PAYMENT_ADDED') return `Payment of ${after} added${change.note === 'EMI' ? ' (EMI)' : ''}`
+  if (change.kind === 'PAYMENT_EDITED') return `Payment changed from ${before} to ${after}`
+  if (change.kind === 'PAYMENT_DELETED') return `Payment of ${before} deleted`
+  if (change.kind === 'DETAILS_EDITED') return change.note || 'Details changed'
+  return change.note || change.kind
 }
 
 export function DebtDetailSheet({
-  debt,
-  open,
-  onOpenChange,
-  familyId,
-  familyName = 'This family',
-  members = [],
-  otherFamilies = [],
-  loading,
-  defaults = [],
-  totalOpen = 0,
-  paymentEvents = [],
-  onPartPayment,
-  onContribute,
+  debtId,
+  onClose,
   onEdit,
-  onSettle,
-  onWaive,
-  contributePending,
-  focusContribute = false,
-}: Props) {
-  const { data: user } = useCurrentUser()
-  const currentUserId = user?.id || ''
-  const [contribAmount, setContribAmount] = useState('')
+}: {
+  debtId: string
+  onClose: () => void
+  onEdit: () => void
+}) {
+  const detail = useDebt(debtId)
+  const mutations = useDebtMutations()
+  const money = useLedgerMoney()
+  const [paymentOpen, setPaymentOpen] = useState(false)
+  const [editingPayment, setEditingPayment] = useState<DebtPayment | null>(null)
+  const [deletePayment, setDeletePayment] = useState<DebtPayment | null>(null)
+  const [deleteDebt, setDeleteDebt] = useState(false)
+  const debt = detail.data
 
-  if (!debt && !loading) return null
-
-  const owner = debt ? isDebtOwner(debt, currentUserId) : false
-  const canPartPay = debt ? canApplyPartPayment(debt, currentUserId) : false
-  const fullView = debt ? hasFullDebtView(debt, currentUserId) : false
-  const canContribute = Boolean(debt?.canContribute) && debt?.status === 'ACTIVE'
-  const myEmi = debt?.myEmiAmount ?? debt?.emiAmount
-  const myObligation = debt?.myObligationRemaining
-  const balance = Number(debt?.balanceForPartPayment ?? 0)
-
-  const docFamilyId = debt?.familyId || familyId
-
-  const canViewDoc =
-    fullView &&
-    debt?.documentId &&
-    checkLogDocAccess(
-      {
-        document_id: debt.documentId,
-        show_doc_to_all: debt.showDocToAll ?? true,
-        added_by_user_id: debt.userId,
-        doc_viewer_user_ids: debt.docViewerUserIds,
-      },
-      currentUserId,
-    )
-
-  const handleViewDocument = async (fid: string, docId: string) => {
-    const toastId = toast.loading('Loading document preview...')
+  async function confirmDeletePayment() {
+    if (!deletePayment) return
     try {
-      const { document: meta } = await documentsApi.getMetadata(fid, docId)
-      const url = documentsApi.contentUrl(fid, docId)
-      const win = window.open(url, '_blank')
-      if (!win) {
-        toast.error('Pop-up blocked. Please allow pop-ups for this site.', { id: toastId })
-      } else {
-        toast.success(`Opening ${meta.filename || 'document'}`, { id: toastId })
-      }
-    } catch {
-      toast.error('Failed to view document.', { id: toastId })
+      await mutations.removePayment.mutateAsync({ id: debtId, paymentId: deletePayment.id })
+      toast.success('Payment deleted')
+      setDeletePayment(null)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete the payment')
     }
   }
 
-  const handleDownloadDocument = async (fid: string, docId: string) => {
-    const toastId = toast.loading('Downloading document...')
+  async function confirmDeleteDebt() {
     try {
-      const { document: meta } = await documentsApi.getMetadata(fid, docId)
-      const url = documentsApi.contentUrl(fid, docId)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = meta.filename || 'document'
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      toast.success('Download started.', { id: toastId })
-    } catch {
-      toast.error('Failed to download document.', { id: toastId })
+      await mutations.remove.mutateAsync(debtId)
+      toast.success('Debt deleted')
+      onClose()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete the debt')
     }
   }
-
-  const total = Number(debt?.totalAmount ?? 0)
-  const remaining = Number(debt?.remainingAmount ?? 0)
-  const paid = Number(debt?.totalPaid ?? Math.max(0, total - remaining))
-  const progress = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0
-  const obligationDone =
-    myObligation != null && Number(myObligation) <= 0
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex flex-wrap items-center gap-2">
-            {debt?.debtName ?? 'Debt details'}
-            {debt?.status && <Badge variant="outline">{debt.status}</Badge>}
-            {obligationDone && <Badge variant="secondary">Expected payment done</Badge>}
-          </DialogTitle>
-        </DialogHeader>
-        {loading && !debt ? (
-          <p className="text-sm text-muted-foreground">Loading details…</p>
-        ) : debt ? (
-          <div className="mt-4 space-y-4">
-            {!fullView ? (
-              <div className="space-y-3 rounded-lg border p-4">
-                <p className="text-xs text-muted-foreground">Your installment</p>
-                <p className="text-2xl font-semibold">
-                  {myEmi != null ? formatCurrency(Number(myEmi)) : '—'}
-                </p>
-                {myObligation != null && (
-                  <p className="text-sm text-muted-foreground">
-                    Still expected from you {formatCurrency(Number(myObligation))}
-                  </p>
-                )}
-                {debt.emiNextDate && (
-                  <p className="text-sm text-muted-foreground">
-                    Next due {new Date(debt.emiNextDate).toLocaleDateString()}
-                  </p>
-                )}
-              </div>
-            ) : (
+    <>
+      <FosModalOverlay>
+        <FosModalPanel
+          size="lg"
+          title={debt?.name ?? 'Debt'}
+          description={
+            debt ? (
               <>
-                <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                  <div>
-                    <p className="text-muted-foreground text-xs">Remaining</p>
-                    <p className="font-semibold">{formatCurrency(remaining)}</p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground text-xs">Total</p>
-                    <p className="font-semibold">{formatCurrency(total)}</p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground text-xs">Part-pay balance</p>
-                    <p className="font-semibold">{formatCurrency(balance)}</p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground text-xs">Status</p>
-                    <p className="font-semibold">{debt.status}</p>
-                  </div>
-                </div>
-                {(myEmi != null || myObligation != null) && (
-                  <div className="rounded-lg border p-3 text-sm">
-                    <p className="font-medium">Your share</p>
-                    <div className="mt-1 flex flex-wrap gap-2">
-                      {myEmi != null && (
-                        <Badge variant="outline">EMI {formatCurrency(Number(myEmi))}</Badge>
-                      )}
-                      {myObligation != null && (
-                        <Badge variant="outline">
-                          Expected left {formatCurrency(Number(myObligation))}
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-                )}
-                <div>
-                  <div className="mb-1 flex justify-between text-xs text-muted-foreground">
-                    <span>Payoff progress</span>
-                    <span>{progress}%</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-muted">
-                    <div
-                      className="h-2 rounded-full bg-primary"
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Paid {formatCurrency(paid)} of {formatCurrency(total)}
-                  </p>
-                </div>
-                {debt.hasEmi && (
-                  <div className="space-y-2 rounded-lg border p-3 text-sm">
-                    <p className="font-medium">EMI schedule</p>
-                    <div className="flex flex-wrap gap-2">
-                      {debt.emiAmount != null && (
-                        <Badge variant="outline">
-                          EMI {formatCurrency(Number(debt.emiAmount))}
-                          {debt.emiEvery ? ` / ${debt.emiEvery.toLowerCase()}` : ''}
-                        </Badge>
-                      )}
-                      {debt.emiNextDate && (
-                        <Badge variant="outline">
-                          Next: {new Date(debt.emiNextDate).toLocaleDateString()}
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-                )}
-                {owner && debt.splitLines && debt.splitLines.length > 0 && (
-                  <div className="space-y-2 rounded-lg border p-3 text-sm">
-                    <p className="font-medium">Payers</p>
-                    <ul className="space-y-1">
-                      {debt.splitLines.map((l, i) => (
-                        <li key={i} className="flex flex-wrap justify-between gap-2 text-xs">
-                          <span>
-                            {payerLabel(l, {
-                              members,
-                              families: otherFamilies,
-                              currentFamilyId: familyId,
-                              currentFamilyName: familyName,
-                            })}
-                          </span>
-                          <span>
-                            EMI {formatCurrency(Number(l.amount))}
-                            {l.obligationRemaining != null
-                              ? ` · left ${formatCurrency(Number(l.obligationRemaining))}`
-                              : ''}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {canViewDoc && debt.documentId && (
-                  <div className="space-y-2 rounded-lg border p-3 text-sm">
-                    <p className="font-medium flex items-center gap-1.5">
-                      <FileTextIcon className="size-4 text-muted-foreground" /> Supporting
-                      document
-                    </p>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="gap-1.5 h-8"
-                        onClick={() => handleViewDocument(docFamilyId, debt.documentId!)}
-                      >
-                        <EyeIcon className="size-3.5" /> View
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="gap-1.5 h-8"
-                        onClick={() => handleDownloadDocument(docFamilyId, debt.documentId!)}
-                      >
-                        <DownloadIcon className="size-3.5" /> Download
-                      </Button>
-                    </div>
-                  </div>
-                )}
-                {owner && defaults.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-sm font-medium">
-                      Defaults {totalOpen > 0 ? `(${formatCurrency(totalOpen)} open)` : ''}
-                    </p>
-                    <ul className="space-y-2">
-                      {defaults.map((d) => (
-                        <li key={d.id} className="rounded-lg border p-2 text-sm">
-                          <div className="flex items-center justify-between">
-                            <span>
-                              {d.reason} · {d.periodKey}
-                            </span>
-                            <Badge
-                              variant={d.status === 'OPEN' ? 'destructive' : 'secondary'}
-                            >
-                              {d.status}
-                            </Badge>
-                          </div>
-                          <p className="text-muted-foreground">
-                            {formatCurrency(d.amount)}
-                            {d.fineAmount > 0
-                              ? ` + fine ${formatCurrency(d.fineAmount)}`
-                              : ''}
-                          </p>
-                          {d.status === 'OPEN' && (
-                            <div className="mt-2 flex gap-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => onSettle(d.id)}
-                              >
-                                Settle
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => onWaive(d.id)}
-                              >
-                                Waive
-                              </Button>
-                            </div>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                {debt.counterparty && <span className="block">{debt.counterparty}</span>}
+                {debt.dueDate && (
+                  <span className={debt.isOverdue ? 'block text-negative' : 'block'}>
+                    {debt.isOverdue ? 'Overdue, was due ' : 'Due '}
+                    {longDate(debt.dueDate)}
+                  </span>
                 )}
               </>
-            )}
+            ) : undefined
+          }
+          onClose={onClose}
+        >
+          {detail.isPending && <SkeletonRows rows={4} />}
+          {detail.isError && (
+            <ErrorState title="This debt could not be loaded" onRetry={() => void detail.refetch()}>
+              {detail.error instanceof Error ? detail.error.message : 'Try again.'}
+            </ErrorState>
+          )}
+          {debt && (
+            <div className="space-y-6">
+              <StatRow>
+                <Stat label="Total" value={<Money value={debt.amount} />} />
+                <Stat label="Paid" value={<Money value={debt.amountPaid} />} />
+                <Stat label="Left" value={<Money value={debt.remainingAmount} />} />
+              </StatRow>
 
-            {canContribute && (
-              <div
-                id="debt-contribute-box"
-                className="space-y-2 rounded-lg border p-3"
-                ref={(el) => {
-                  if (focusContribute && el && open) {
-                    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-                  }
-                }}
-              >                <p className="text-sm font-medium">Contribute to part-payment balance</p>
-                <p className="text-xs text-muted-foreground">
-                  {canPartPay
-                    ? 'Money leaves your savings now and sits in the debt balance until you apply it to the loan.'
-                    : 'Only the person who added this debt can apply a part payment. You can add money to the shared balance here; they apply it to the loan.'}
-                </p>
-                <div className="flex flex-wrap items-end gap-2">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Amount</Label>
-                    <Input
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      className="h-9 w-36"
-                      value={contribAmount}
-                      onChange={(e) => setContribAmount(e.target.value)}
-                    />
-                  </div>
-                  <Button
-                    size="sm"
-                    disabled={contributePending}
-                    onClick={() => {
-                      const n = Number(contribAmount)
-                      if (!n || n <= 0) {
-                        toast.error('Enter a positive amount')
-                        return
-                      }
-                      onContribute(n)
-                      setContribAmount('')
-                    }}
-                  >
-                    Contribute
+              {debt.canEdit && (
+                <div className="flex flex-wrap gap-2">
+                  <Button onClick={() => setPaymentOpen(true)}>Record payment</Button>
+                  <Button variant="outline" onClick={onEdit}>
+                    Edit debt
+                  </Button>
+                  <Button variant="ghost" onClick={() => setDeleteDebt(true)}>
+                    Delete debt
                   </Button>
                 </div>
-              </div>
-            )}
+              )}
 
-            {!canPartPay && !canContribute && debt.status === 'ACTIVE' && (
-              <p className="text-xs text-muted-foreground">
-                Only the debt owner can apply part payments. Listed payers can contribute to
-                the part-payment balance from Details.
-              </p>
-            )}
-
-            {paymentEvents.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-sm font-medium">Payment log</p>
-                <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
-                  {paymentEvents.slice(0, 20).map((e) => (
-                    <li
-                      key={e.id}
-                      className="flex justify-between gap-2 rounded border px-2 py-1"
-                    >
-                      <span>
-                        {e.eventType}
-                        {e.note ? ` — ${e.note}` : ''}
-                      </span>
-                      <span>{formatCurrency(Number(e.amount ?? e.actualAmount ?? 0))}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {debt.status === 'ACTIVE' && (
-              <div className="flex flex-wrap gap-2">
-                {canPartPay && (
-                  <Button size="sm" onClick={onPartPayment}>
-                    {balance > 0 ? 'Apply balance / part payment' : 'Part payment'}
-                  </Button>
+              <Section title="Payments">
+                {debt.payments.length === 0 ? (
+                  <EmptyState
+                    title="No payments yet"
+                    action={
+                      debt.canEdit ? (
+                        <Button variant="outline" onClick={() => setPaymentOpen(true)}>
+                          Record payment
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                ) : (
+                  <Panel padded={false}>
+                    <div className="tbl-wrap">
+                      <table className="tbl">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th className="num">Amount</th>
+                            <th className="hidden sm:table-cell">Note</th>
+                            <th className="hidden sm:table-cell">Kind</th>
+                            <th className="hidden sm:table-cell">By</th>
+                            <th className="num hidden sm:table-cell">Left after</th>
+                            {debt.canEdit && <th><span className="sr-only">Actions</span></th>}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {debt.payments.map((payment) => (
+                            <tr key={payment.id}>
+                              <td>
+                                <span className="block">{longDate(payment.paidAt)}</span>
+                                <span className="mt-0.5 block text-xs text-muted-foreground sm:hidden">
+                                  {kindLabel(payment.source)}
+                                  {payment.createdByName ? `, ${payment.createdByName}` : ''}
+                                  {`, ${money.format(payment.remainingAfter)} left`}
+                                </span>
+                              </td>
+                              <td className="num">
+                                <Money value={payment.amount} />
+                              </td>
+                              <td className="hidden sm:table-cell">{payment.note || ''}</td>
+                              <td className="hidden sm:table-cell">{kindLabel(payment.source)}</td>
+                              <td className="hidden sm:table-cell">{payment.createdByName || ''}</td>
+                              <td className="num hidden sm:table-cell">
+                                <Money value={payment.remainingAfter} />
+                              </td>
+                              {debt.canEdit && (
+                                <td>
+                                  <div className="flex justify-end gap-1">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      aria-label={`Edit payment of ${money.format(payment.amount)}`}
+                                      onClick={() => setEditingPayment(payment)}
+                                    >
+                                      <PencilIcon aria-hidden />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      aria-label={`Delete payment of ${money.format(payment.amount)}`}
+                                      onClick={() => setDeletePayment(payment)}
+                                    >
+                                      <Trash2Icon aria-hidden />
+                                    </Button>
+                                  </div>
+                                </td>
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Panel>
                 )}
-                {owner && (
-                  <Button size="sm" variant="outline" onClick={onEdit}>
-                    Edit
-                  </Button>
+              </Section>
+
+              <Section title="History">
+                {debt.changes.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No changes recorded yet.</p>
+                ) : (
+                  <ul className="space-y-3">
+                    {debt.changes.map((change) => (
+                      <li key={change.id}>
+                        <p className="text-sm text-foreground">{historyLine(change, money.format)}</p>
+                        <p className="text-xs text-muted-foreground">{change.createdByName || 'System'}</p>
+                        <p className="text-xs text-muted-foreground">{longDate(change.createdAt)}</p>
+                      </li>
+                    ))}
+                  </ul>
                 )}
-              </div>
-            )}
-          </div>
-        ) : null}
-      </DialogContent>
-    </Dialog>
+              </Section>
+            </div>
+          )}
+        </FosModalPanel>
+      </FosModalOverlay>
+
+      {paymentOpen && <PaymentDialog debtId={debtId} onClose={() => setPaymentOpen(false)} />}
+      {editingPayment && (
+        <PaymentDialog debtId={debtId} payment={editingPayment} onClose={() => setEditingPayment(null)} />
+      )}
+
+      {deletePayment && (
+        <FosModalOverlay>
+          <FosModalPanel
+            size="sm"
+            title="Delete this payment?"
+            onClose={() => setDeletePayment(null)}
+            footer={
+              <>
+                <Button variant="outline" onClick={() => setDeletePayment(null)}>
+                  Cancel
+                </Button>
+                <Button variant="destructive" onClick={() => void confirmDeletePayment()}>
+                  Delete payment
+                </Button>
+              </>
+            }
+          >
+            <p className="text-sm text-muted-foreground">
+              The paid amount goes down by {money.format(deletePayment.amount)}.
+            </p>
+          </FosModalPanel>
+        </FosModalOverlay>
+      )}
+
+      {deleteDebt && (
+        <FosModalOverlay>
+          <FosModalPanel
+            size="sm"
+            title="Delete this debt?"
+            onClose={() => setDeleteDebt(false)}
+            footer={
+              <>
+                <Button variant="outline" onClick={() => setDeleteDebt(false)}>
+                  Cancel
+                </Button>
+                <Button variant="destructive" onClick={() => void confirmDeleteDebt()}>
+                  Delete debt
+                </Button>
+              </>
+            }
+          >
+            <p className="text-sm text-muted-foreground">Payments and history for this debt are removed with it.</p>
+          </FosModalPanel>
+        </FosModalOverlay>
+      )}
+    </>
   )
 }
