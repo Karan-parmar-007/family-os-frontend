@@ -9,14 +9,7 @@ export const Route = createFileRoute('/_authenticated/personal/debts')({
 function PersonalDebtsPage() {
   return (
     <AppShell>
-      <div className="mb-6">
-        <p className="kicker mb-1">Personal</p>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">My Debts</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Remaining-balance tracker. Optional EMI maps to a recurring personal expense.
-        </p>
-      </div>
-      <DebtsWorkspace familyId="" scope={{ kind: 'personal' }} hideTitle />
+      <DebtsWorkspace familyId="" scope={{ kind: 'personal' }} />
     </AppShell>
   )
 }

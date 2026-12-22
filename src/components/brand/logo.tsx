@@ -4,7 +4,7 @@ export function LogoMark({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        'inline-flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-brand to-positive text-primary-foreground shadow-[0_8px_24px_-8px_var(--brand)]',
+        'inline-flex size-9 items-center justify-center rounded-[8px] bg-primary text-primary-foreground',
         className,
       )}
     >
@@ -52,7 +52,7 @@ export function Logo({
     <span className={cn('inline-flex items-center gap-2.5', className)}>
       <LogoMark />
       {withWordmark && (
-        <span className="text-lg font-bold tracking-tight">
+        <span className="text-lg font-bold">
           family<span className="text-brand">os</span>
         </span>
       )}

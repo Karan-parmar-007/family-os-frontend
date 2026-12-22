@@ -14,16 +14,33 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { name: 'color-scheme', content: 'dark' },
-      { title: 'FamilyOS — Your family, organised' },
+      { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
+      { name: 'color-scheme', content: 'light' },
+      { name: 'theme-color', content: '#f6f3ee' },
+      { title: 'Family OS' },
       {
         name: 'description',
         content:
-          'FamilyOS helps your family manage finances, savings, debt, expenses, taxes and important documents in one calm, premium dashboard.',
+          'Family OS keeps household and personal money in one place: savings, income, expenses, debts, insurance and documents.',
       },
     ],
-    links: [{ rel: 'stylesheet', href: appCss }],
+    links: [
+      { rel: 'stylesheet', href: appCss },
+      // Fonts come from two hosts; opening the connections early takes a
+      // round trip off the first paint on a phone.
+      { rel: 'preconnect', href: 'https://api.fontshare.com' },
+      { rel: 'preconnect', href: 'https://cdn.fontshare.com', crossOrigin: 'anonymous' },
+      { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
+      { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
+      {
+        rel: 'stylesheet',
+        href: 'https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap',
+      },
+      {
+        rel: 'stylesheet',
+        href: 'https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap',
+      },
+    ],
   }),
   shellComponent: RootDocument,
   notFoundComponent: NotFound,
@@ -33,11 +50,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(() => createQueryClient())
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className="overflow-x-clip" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
-      <body className="font-sans antialiased [overflow-wrap:anywhere]">
+      <body className="overflow-x-clip font-sans antialiased [overflow-wrap:anywhere]">
         <QueryClientProvider client={queryClient}>
           <SsoSessionSync />
           <TooltipProvider delayDuration={200}>{children}</TooltipProvider>

@@ -1,9 +1,16 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
-import { Plus, Trash2, Edit2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { AdminLoadError, ConfirmDialog, RowMenu } from '#/components/admin/admin-kit'
+import { Field } from '#/components/app/field'
+import { Panel } from '#/components/app/page'
+import { EmptyState, SkeletonRows } from '#/components/app/states'
+import { Button } from '#/components/ui/button'
+import { FosModalOverlay, FosModalPanel } from '#/components/ui/fos-modal'
+import { Input } from '#/components/ui/input'
 import { PageBar } from '#/components/ui/list-pagination'
 import { usePagination } from '#/lib/api/pagination'
+import { cn } from '#/lib/utils'
 import {
   useAdminCreateCurrency,
   useAdminCurrencies,
@@ -17,7 +24,10 @@ export const Route = createFileRoute('/_authenticated/admin/currencies')({
 
 function AdminCurrenciesPage() {
   const paging = usePagination()
-  const { data, isLoading } = useAdminCurrencies(paging.page, paging.pageSize)
+  const { data, isLoading, isError, error, refetch } = useAdminCurrencies(
+    paging.page,
+    paging.pageSize,
+  )
   const createCurrency = useAdminCreateCurrency()
   const updateCurrency = useAdminUpdateCurrency()
   const deleteCurrency = useAdminDeleteCurrency()
@@ -30,6 +40,7 @@ function AdminCurrenciesPage() {
 
   const [editingCode, setEditingCode] = useState<string | null>(null)
   const [editRate, setEditRate] = useState<string>('')
+  const [deletingCode, setDeletingCode] = useState<string | null>(null)
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -65,266 +76,102 @@ function AdminCurrenciesPage() {
     }
   }
 
+  // Asked first in the confirmation dialog below.
   const handleDelete = async (currencyCode: string) => {
-    if (!window.confirm(`Delete currency ${currencyCode}?`)) return
     try {
       await deleteCurrency.mutateAsync(currencyCode)
       toast.success(`Currency ${currencyCode} deleted`)
+      setDeletingCode(null)
     } catch (err: any) {
       toast.error(err?.message || 'Failed to delete currency')
     }
   }
 
+  const editing = data?.items.find((c) => c.code === editingCode)
+
   return (
     <div>
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="min-w-0 text-xs text-[#8892b0] font-sans">
-          Currencies catalog: Rates are defined as <code className="font-mono text-[#64ffda]">rate_to_usd</code> (1 unit in this currency = X USD). USD is canonical base (1.0).
+      <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <p className="min-w-0 max-w-[60ch] text-sm text-muted-foreground">
+          Each rate is the value of one unit in US dollars (<span className="code">rate_to_usd</span>).
+          USD is the base and stays at 1.
         </p>
-        <button
-          type="button"
-          onClick={() => setShowAddModal(true)}
-          className="flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#64ffda] px-3 py-2 text-xs font-semibold text-[#0a192f] shadow transition-colors hover:bg-[#64ffda]/90 sm:w-auto sm:py-1.5"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add Currency</span>
-        </button>
+        <Button className="shrink-0" onClick={() => setShowAddModal(true)}>
+          Add currency
+        </Button>
       </div>
 
-      {showAddModal && (
-        <div className="mb-6 p-6 rounded-2xl bg-[#112240] border border-[#233554] shadow-lg">
-          <h3 className="text-sm font-bold text-white mb-4">Add New Currency</h3>
-          <form onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-xs font-mono text-[#8892b0] mb-1">Code (e.g. SEK)</label>
-              <input
-                type="text"
-                maxLength={3}
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
-                placeholder="SEK"
-                className="w-full px-3 py-2 bg-[#0a192f] border border-[#233554] rounded-lg text-white font-mono text-xs"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-mono text-[#8892b0] mb-1">Name</label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Swedish Krona"
-                className="w-full px-3 py-2 bg-[#0a192f] border border-[#233554] rounded-lg text-white text-xs"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-mono text-[#8892b0] mb-1">Symbol</label>
-              <input
-                type="text"
-                value={symbol}
-                onChange={(e) => setSymbol(e.target.value)}
-                placeholder="kr"
-                className="w-full px-3 py-2 bg-[#0a192f] border border-[#233554] rounded-lg text-white text-xs"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-mono text-[#8892b0] mb-1">Rate to USD</label>
-              <input
-                type="number"
-                step="any"
-                min="0"
-                value={rateToUsd}
-                onChange={(e) => setRateToUsd(e.target.value)}
-                placeholder="0.095"
-                className="w-full px-3 py-2 bg-[#0a192f] border border-[#233554] rounded-lg text-white font-mono text-xs"
-                required
-              />
-            </div>
-            <div className="form-actions pt-2 sm:col-span-4">
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                className="px-3 py-1.5 rounded-lg border border-[#233554] text-xs font-mono text-[#8892b0] hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={createCurrency.isPending}
-                className="px-4 py-1.5 rounded-lg bg-[#64ffda] text-[#0a192f] text-xs font-semibold hover:bg-[#64ffda]/90"
-              >
-                Create Currency
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
       {isLoading ? (
-        <div className="text-center py-12 text-[#8892b0] font-mono text-sm">Loading currencies...</div>
+        <SkeletonRows rows={6} />
+      ) : isError ? (
+        <AdminLoadError what="Currencies" error={error} onRetry={() => void refetch()} />
+      ) : !data || data.items.length === 0 ? (
+        <EmptyState
+          title="No currencies yet"
+          action={<Button onClick={() => setShowAddModal(true)}>Add currency</Button>}
+        >
+          Add the currencies people can choose for their profile and their families.
+        </EmptyState>
       ) : (
-        <>
-        <div className="space-y-3 lg:hidden">
-          {data?.items.length === 0 && (
-            <p className="rounded-2xl border border-dashed border-[#233554] p-8 text-center text-sm text-[#8892b0]">No currencies yet.</p>
-          )}
-          {data?.items.map((c) => (
-            <article key={c.code} className="rounded-2xl border border-[#172a45] bg-[#112240] p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-mono text-base font-bold text-[#64ffda]">{c.code}</p>
-                  <p className="truncate text-sm text-white">{c.name}</p>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] ${
-                    c.isActive
-                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
-                      : 'border-[#233554] bg-[#172a45] text-[#8892b0]'
-                  }`}
-                >
-                  {c.isActive ? 'Active' : 'Inactive'}
-                </span>
-              </div>
-              <div className="mt-3 flex items-end justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[11px] text-[#8892b0]">Symbol · rate to USD</p>
-                  {editingCode === c.code ? (
-                    <div className="mt-1 flex flex-wrap items-center gap-2">
-                      <input
-                        type="number"
-                        step="any"
-                        value={editRate}
-                        onChange={(e) => setEditRate(e.target.value)}
-                        className="h-10 w-28 rounded border border-[#64ffda] bg-[#0a192f] px-2 font-mono text-sm text-white"
-                      />
-                      <button type="button" onClick={() => handleSaveEdit(c.code)} className="font-mono text-xs text-[#64ffda]">Save</button>
-                      <button type="button" onClick={() => setEditingCode(null)} className="font-mono text-xs text-[#8892b0]">Cancel</button>
-                    </div>
-                  ) : (
-                    <p className="mt-1 font-mono text-sm text-white">
-                      {c.symbol} · {c.rateToUsd}
-                    </p>
-                  )}
-                </div>
-                {c.code !== 'USD' && editingCode !== c.code && (
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingCode(c.code)
-                        setEditRate(String(c.rateToUsd))
-                      }}
-                      className="rounded-lg p-1.5 text-[#8892b0] hover:text-[#64ffda]"
-                      title="Edit rate"
-                    >
-                      <Edit2 className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(c.code)}
-                      className="rounded-lg p-1.5 text-red-400 hover:bg-red-500/10"
-                      title="Delete currency"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            </article>
-          ))}
-        </div>
-        <div className="hidden bg-[#112240] border border-[#172a45] rounded-2xl overflow-hidden shadow-xl lg:block">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-[#ccd6f6]">
-              <thead className="bg-[#0a192f]/80 text-[11px] font-mono uppercase text-[#8892b0] border-b border-[#172a45]">
+        <Panel padded={false}>
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
                 <tr>
-                  <th className="px-6 py-3.5">Code</th>
-                  <th className="px-6 py-3.5">Name</th>
-                  <th className="px-6 py-3.5">Symbol</th>
-                  <th className="px-6 py-3.5">Rate to USD</th>
-                  <th className="px-6 py-3.5">Status</th>
-                  <th className="px-6 py-3.5 text-right">Actions</th>
+                  <th scope="col">Currency</th>
+                  <th scope="col" className="max-sm:hidden">Symbol</th>
+                  <th scope="col" className="num">Rate to USD</th>
+                  <th scope="col" className="max-sm:hidden">Status</th>
+                  <th scope="col" className="relative w-12">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#172a45]/60 font-sans">
-                {data?.items.map((c) => (
-                  <tr key={c.code} className="hover:bg-[#172a45]/20 transition-colors">
-                    <td className="px-6 py-4 font-mono font-bold text-[#64ffda]">
-                      {c.code}
+              <tbody>
+                {data.items.map((c) => (
+                  <tr key={c.code}>
+                    <td className="w-full max-w-0 sm:max-w-[20rem]">
+                      <span className="flex min-w-0 items-baseline gap-2">
+                        <span className="code shrink-0 font-medium">{c.code}</span>
+                        <span className="truncate">{c.name}</span>
+                      </span>
+                      <span className="block truncate text-xs text-muted-foreground sm:hidden">
+                        {c.symbol}, {c.isActive ? 'active' : 'inactive'}
+                      </span>
                     </td>
-                    <td className="px-6 py-4 text-white font-medium">
-                      {c.name}
+                    <td className="whitespace-nowrap max-sm:hidden">{c.symbol}</td>
+                    <td className="num">
+                      <span className="fig">{c.rateToUsd}</span>
                     </td>
-                    <td className="px-6 py-4 font-mono text-white">
-                      {c.symbol}
-                    </td>
-                    <td className="px-6 py-4">
-                      {editingCode === c.code ? (
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="number"
-                            step="any"
-                            value={editRate}
-                            onChange={(e) => setEditRate(e.target.value)}
-                            className="w-24 px-2 py-1 bg-[#0a192f] border border-[#64ffda] rounded text-white text-xs font-mono"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleSaveEdit(c.code)}
-                            className="text-[#64ffda] hover:underline text-xs font-mono"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingCode(null)}
-                            className="text-[#8892b0] hover:underline text-xs font-mono"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-white">{c.rateToUsd}</span>
-                          {c.code !== 'USD' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingCode(c.code)
-                                setEditRate(String(c.rateToUsd))
-                              }}
-                              className="text-[#8892b0] hover:text-[#64ffda]"
-                              title="Edit rate"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-6 py-4">
+                    <td className="whitespace-nowrap max-sm:hidden">
                       <span
-                        className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
-                          c.isActive
-                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                            : 'bg-[#172a45] border-[#233554] text-[#8892b0]'
-                        }`}
+                        className={cn(
+                          'inline-flex whitespace-nowrap rounded-[6px] px-1.5 py-0.5 text-xs',
+                          c.isActive ? 'bg-secondary text-foreground' : 'text-muted-foreground',
+                        )}
                       >
                         {c.isActive ? 'Active' : 'Inactive'}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-right">
+                    <td className="text-right">
                       {c.code !== 'USD' && (
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(c.code)}
-                          className="text-red-400 hover:text-red-300 p-1.5 rounded-lg hover:bg-red-500/10 transition-colors"
-                          title="Delete currency"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <RowMenu
+                          label={`Actions for ${c.code}`}
+                          actions={[
+                            {
+                              label: 'Edit rate',
+                              onSelect: () => {
+                                setEditingCode(c.code)
+                                setEditRate(String(c.rateToUsd))
+                              },
+                            },
+                            {
+                              label: 'Delete currency',
+                              destructive: true,
+                              onSelect: () => setDeletingCode(c.code),
+                            },
+                          ]}
+                        />
                       )}
                     </td>
                   </tr>
@@ -332,10 +179,147 @@ function AdminCurrenciesPage() {
               </tbody>
             </table>
           </div>
-        </div>
-        </>
+        </Panel>
       )}
       <PageBar state={paging} data={data} />
+
+      {showAddModal && (
+        <FosModalOverlay>
+          <FosModalPanel
+            title="Add currency"
+            description="It becomes available to every profile and family."
+            onClose={() => setShowAddModal(false)}
+            footer={
+              <>
+                <Button variant="outline" onClick={() => setShowAddModal(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" form="admin-currency-form" disabled={createCurrency.isPending}>
+                  {createCurrency.isPending ? 'Adding…' : 'Add currency'}
+                </Button>
+              </>
+            }
+          >
+            <form id="admin-currency-form" onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2">
+              <Field label="Code" help="Three letters, for example SEK.">
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    type="text"
+                    maxLength={3}
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    placeholder="SEK"
+                    className="code"
+                    autoCapitalize="characters"
+                    required
+                  />
+                )}
+              </Field>
+              <Field label="Name">
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Swedish krona"
+                    required
+                  />
+                )}
+              </Field>
+              <Field label="Symbol">
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    type="text"
+                    value={symbol}
+                    onChange={(e) => setSymbol(e.target.value)}
+                    placeholder="kr"
+                    required
+                  />
+                )}
+              </Field>
+              <Field label="Rate to USD" help="One unit of this currency in US dollars.">
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    type="number"
+                    step="any"
+                    min="0"
+                    inputMode="decimal"
+                    value={rateToUsd}
+                    onChange={(e) => setRateToUsd(e.target.value)}
+                    placeholder="0.095"
+                    className="fig"
+                    required
+                  />
+                )}
+              </Field>
+            </form>
+          </FosModalPanel>
+        </FosModalOverlay>
+      )}
+
+      {editingCode && (
+        <FosModalOverlay>
+          <FosModalPanel
+            size="sm"
+            title={`Rate for ${editingCode}`}
+            description={editing ? editing.name : undefined}
+            onClose={() => setEditingCode(null)}
+            footer={
+              <>
+                <Button variant="outline" onClick={() => setEditingCode(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" form="admin-rate-form" disabled={updateCurrency.isPending}>
+                  {updateCurrency.isPending ? 'Saving…' : 'Save rate'}
+                </Button>
+              </>
+            }
+          >
+            <form
+              id="admin-rate-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void handleSaveEdit(editingCode)
+              }}
+            >
+              <Field label="Rate to USD" help={`One ${editingCode} in US dollars.`}>
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    type="number"
+                    step="any"
+                    inputMode="decimal"
+                    value={editRate}
+                    onChange={(e) => setEditRate(e.target.value)}
+                    className="fig sm:max-w-48"
+                  />
+                )}
+              </Field>
+            </form>
+          </FosModalPanel>
+        </FosModalOverlay>
+      )}
+
+      {deletingCode && (
+        <ConfirmDialog
+          title={`Delete ${deletingCode}?`}
+          confirmLabel="Delete currency"
+          pending={deleteCurrency.isPending}
+          onConfirm={() => void handleDelete(deletingCode)}
+          onClose={() => setDeletingCode(null)}
+        >
+          It is removed from the catalog and can no longer be chosen.
+        </ConfirmDialog>
+      )}
     </div>
   )
 }

@@ -9,7 +9,6 @@ export interface ProfileResponse {
   displayName: string
   personalCurrency: string
   timezone: string
-  personalCode: string
   maxFamilyMemberships: number
   isActive: boolean
   setupCompletedAt: string
@@ -27,6 +26,7 @@ export interface ProfileUpdateRequest {
   displayName?: string
   currencyCode?: string
   timezone?: string
+  convertAmounts?: boolean
 }
 
 export const meApi = {

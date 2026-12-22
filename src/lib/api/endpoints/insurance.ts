@@ -18,7 +18,6 @@ export const insuranceApi = {
     familyId: string,
     body: {
       insurance_name: string
-      type: string
       premium_amount: number
       coverage_amount: number
       provider?: string

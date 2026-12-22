@@ -60,15 +60,6 @@ export interface MoneyEvent {
   createdAt: string
 }
 
-export interface SimpleDebt {
-  id: string
-  name: string
-  amount: number
-  amountPaid: number
-  remainingAmount: number
-  status: string
-}
-
 export interface MoneyEventFilters {
   source?: 'ONE_TIME' | 'RECURRING'
   categoryId?: string
@@ -127,18 +118,6 @@ export function useMoneyEvents(
     enabled: (scope === 'PERSONAL' || Boolean(familyId)) && (filters.ruleId === undefined || filters.ruleId !== ''),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
-  })
-}
-
-export function useSimpleDebts(scope: MoneyScope, familyId: string | undefined) {
-  return useQuery({
-    queryKey: ['simple-debts', scope, familyId, 'summary'] as const,
-    queryFn: () =>
-      apiFetch<Page<SimpleDebt>>('/api/familyos/debts', {
-        params: { ...scopeParams(scope, familyId), page: 1, page_size: 100 },
-      }),
-    enabled: scope === 'PERSONAL' || Boolean(familyId),
-    staleTime: 60_000,
   })
 }
 

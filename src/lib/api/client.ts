@@ -56,6 +56,14 @@ function extractErrorMessage(status: number, body: unknown): string {
     }
     if (typeof maybe.message === 'string') return maybe.message
     if (typeof maybe.detail === 'string') return maybe.detail
+    if (
+      maybe.detail &&
+      typeof maybe.detail === 'object' &&
+      !Array.isArray(maybe.detail) &&
+      typeof (maybe.detail as { message?: unknown }).message === 'string'
+    ) {
+      return (maybe.detail as { message: string }).message
+    }
     if (Array.isArray(maybe.detail) && maybe.detail.length > 0) {
       return maybe.detail
         .map((d) => d.msg)

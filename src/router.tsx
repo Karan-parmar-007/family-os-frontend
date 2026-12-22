@@ -5,8 +5,13 @@ export function getRouter() {
   const router = createTanStackRouter({
     routeTree,
     scrollRestoration: true,
+    // Hovering or touching a link loads that screen's code ahead of the click.
     defaultPreload: 'intent',
-    defaultPreloadStaleTime: 0,
+    defaultPreloadDelay: 60,
+    defaultPreloadStaleTime: 30_000,
+    // Show the route's own placeholder quickly instead of a frozen screen.
+    defaultPendingMs: 150,
+    defaultPendingMinMs: 200,
   })
 
   return router

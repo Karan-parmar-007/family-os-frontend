@@ -1,26 +1,42 @@
 import { redirectIfAuthenticated } from '#/lib/auth/guards'
-import { createFileRoute } from "@tanstack/react-router"
-import { useEffect } from "react"
-import { sso } from "#/lib/sso"
+import { sso } from '#/lib/sso'
+import { createFileRoute } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
+import { Logo } from '#/components/brand/logo'
 
-export const Route = createFileRoute("/login")({
+export const Route = createFileRoute('/login')({
   beforeLoad: redirectIfAuthenticated,
   component: LoginRedirect,
 })
 
+/**
+ * Hands over to the sign-in service. The address is built in the browser
+ * only: the server cannot know which host the visitor used.
+ */
 function LoginRedirect() {
+  const [href, setHref] = useState<string | null>(null)
+
   useEffect(() => {
-    window.location.replace(sso.loginUrl("/personal/dashboard"))
+    const url = sso.loginUrl('/personal/dashboard')
+    setHref(url)
+    window.location.replace(url)
   }, [])
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#0a192f] text-[#ccd6f6]">
-      <div className="text-center">
-        <p className="text-sm font-mono text-[#64ffda]">Redirecting to SSO login...</p>
-        <a href={sso.loginUrl("/personal/dashboard")} className="mt-4 inline-block text-xs underline text-[#8892b0]">
-          Click here if not redirected automatically
-        </a>
+    <main className="flex min-h-dvh items-center justify-center bg-background px-4 py-12 text-foreground">
+      <div className="w-full max-w-[28rem] text-center" aria-live="polite">
+        <Logo />
+        <h1 className="mt-8 text-xl leading-snug">Taking you to sign in</h1>
+        <p className="mt-1.5 text-sm text-muted-foreground">This takes a moment.</p>
+        {href && (
+          <p className="mt-6 text-sm">
+            Nothing happening?{' '}
+            <a href={href} className="font-medium text-brand underline underline-offset-4">
+              Continue to sign in
+            </a>
+          </p>
+        )}
       </div>
-    </div>
+    </main>
   )
 }

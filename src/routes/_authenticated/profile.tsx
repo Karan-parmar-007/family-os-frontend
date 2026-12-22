@@ -1,42 +1,32 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Loader2Icon, KeyIcon, MailIcon, UserIcon, CoinsIcon, ShieldIcon, CopyIcon } from 'lucide-react'
+import { Loader2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import { AppShell } from '#/components/layout/app-shell'
 import { CategoryManager } from '#/components/common/category-manager'
+import { Field } from '#/components/app/field'
+import { PageHeader, Panel, Section } from '#/components/app/page'
+import { SkeletonBlock } from '#/components/app/states'
 import { Button } from '#/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '#/components/ui/card'
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '#/components/ui/form'
+import { Form, FormField } from '#/components/ui/form'
 import { Input } from '#/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '#/components/ui/select'
-import { Skeleton } from '#/components/ui/skeleton'
+import { NativeSelect } from '#/components/ui/native-select'
 import { useCurrentUser } from '#/hooks/api/use-current-user'
 import { useUpdateProfile } from '#/hooks/api/use-me'
 import { ApiError } from '#/lib/api'
 import { CURRENCIES } from '#/lib/currencies'
+import { ConvertAmountsOption } from '#/components/settings/convert-amounts-option'
+import { useCurrencies } from '#/hooks/api/use-currencies'
+import { useGlobalSavings } from '#/hooks/api/use-savings'
+import { invalidateMoneyViews } from '#/lib/query/invalidate'
+import { crossRate } from '#/lib/currency-math'
 import { sso } from '#/lib/sso'
+import { AccessTokensSection } from '#/components/settings/access-tokens'
+import { SettingsColumns } from '#/components/settings/settings-layout'
 
 export const Route = createFileRoute('/_authenticated/profile')({
   component: ProfilePage,
@@ -45,158 +35,164 @@ export const Route = createFileRoute('/_authenticated/profile')({
 function ProfilePage() {
   const { data: user } = useCurrentUser()
 
+  const sections = [
+    { id: 'name', label: 'Display name' },
+    { id: 'currency', label: 'Currency' },
+    { id: 'categories', label: 'Categories' },
+    { id: 'agent-access', label: 'Agent access' },
+    { id: 'sign-in', label: 'Email and password' },
+    ...(user?.is_super_admin ? [{ id: 'admin', label: 'Platform admin' }] : []),
+  ]
+
   return (
     <AppShell>
-      <div className="mx-auto max-w-3xl space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Profile Settings</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Display name, currency, and personal code. Email and password live in SSO.
-          </p>
-        </div>
+      <PageHeader
+        title="Profile"
+        description="Your name and currency. Email and password are managed in your single sign-on account."
+      />
 
-        <div className="space-y-6">
+      <SettingsColumns sections={sections}>
+        <div id="name">
           <ProfileSection />
-          <FriendCodeSection />
+        </div>
+        <div id="currency">
           <CurrencySection />
+        </div>
+        <div id="categories">
           <CategoryManager scope="PERSONAL" />
+        </div>
+        <div id="agent-access">
+          <AccessTokensSection />
+        </div>
+        <div id="sign-in">
           <SsoAccountSection />
-          {user?.is_super_admin && (
-            <Card className="glass">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <ShieldIcon className="size-5 text-brand" />
-                  Super Admin
-                </CardTitle>
-                <CardDescription>
-                  Cron, users, families, and currencies live on the platform admin hub.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
+        </div>
+        {user?.is_super_admin && (
+          <div id="admin">
+            <Section
+              title="Platform admin"
+              description="Cron, users, families and currencies live on the platform admin hub."
+            >
+              <Panel>
                 <Button asChild variant="outline">
                   <Link to="/admin">Open platform admin</Link>
                 </Button>
-              </CardContent>
-            </Card>
-          )}
-        </div>
-      </div>
+              </Panel>
+            </Section>
+          </div>
+        )}
+      </SettingsColumns>
     </AppShell>
-  )
-}
-
-function FriendCodeSection() {
-  const { data: user, isLoading } = useCurrentUser()
-  const code = user?.friend_code ?? ''
-
-  if (isLoading) {
-    return (
-      <Card className="glass">
-        <CardContent className="pt-6">
-          <Skeleton className="h-10 w-full" />
-        </CardContent>
-      </Card>
-    )
-  }
-
-  return (
-    <Card className="glass">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <CopyIcon className="size-5 text-brand" />
-          Friend code
-        </CardTitle>
-        <CardDescription>
-          Share this code so others can send you a friend request.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-lg bg-muted px-3 py-2 font-mono text-base tracking-widest">
-            {code || '--------'}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!code}
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(code)
-                toast.success('Friend code copied')
-              } catch {
-                toast.error('Failed to copy code')
-              }
-            }}
-          >
-            Copy
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
   )
 }
 
 function CurrencySection() {
   const { data: user, isLoading } = useCurrentUser()
   const update = useUpdateProfile()
+  const qc = useQueryClient()
+  const { items: currencyItems, rates } = useCurrencies()
+  const { data: savings } = useGlobalSavings()
   const [personalCurrency, setPersonalCurrency] = useState('USD')
+  const [convertAmounts, setConvertAmounts] = useState(true)
 
   useEffect(() => {
     if (user) {
       setPersonalCurrency(user.personal_currency)
+      setConvertAmounts(true)
     }
   }, [user])
 
-  if (isLoading) {
-    return (
-      <Card className="glass">
-        <CardContent className="space-y-4 pt-6">
-          <Skeleton className="h-10 w-full" />
-        </CardContent>
-      </Card>
-    )
-  }
-
   const handleSave = () => {
+    const currencyChanged = Boolean(user && personalCurrency !== user.personal_currency)
     update.mutate(
-      { currencyCode: personalCurrency },
       {
-        onSuccess: () => toast.success('Currency updated'),
+        currencyCode: personalCurrency,
+        ...(currencyChanged
+          ? {
+              convertAmounts:
+                convertAmounts &&
+                Boolean(
+                  user &&
+                    (Object.keys(rates).length === 0 ||
+                      crossRate(user.personal_currency, personalCurrency, rates) !== null),
+                ),
+            }
+          : {}),
+      },
+      {
+        onSuccess: () => {
+          invalidateMoneyViews(qc)
+          void qc.invalidateQueries({ queryKey: ['currentUser'] })
+          toast.success('Currency updated')
+        },
         onError: (error) =>
           toast.error(error instanceof ApiError ? error.message : 'Update failed'),
       },
     )
   }
 
+  const currencyOptions =
+    currencyItems.length > 0
+      ? currencyItems.map((c) => ({ code: c.code, label: `${c.code} - ${c.name} (${c.symbol})` }))
+      : CURRENCIES
+  const listed = currencyOptions.some((c) => c.code === personalCurrency)
+  const savedCurrency = user?.personal_currency
+
   return (
-    <Card className="glass">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <CoinsIcon className="size-5 text-brand" />
-          Currency Preferences
-        </CardTitle>
-        <CardDescription>
-          Amounts are shown in your personal currency.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="space-y-1.5">
-          <label className="text-sm font-medium">Personal currency</label>
-          <Select value={personalCurrency} onValueChange={setPersonalCurrency}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {CURRENCIES.map((c) => (
-                <SelectItem key={c.code} value={c.code}>{c.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <Button onClick={handleSave} disabled={update.isPending}>
-          {update.isPending && <Loader2Icon className="size-4 animate-spin mr-2" />}
-          Save currency
-        </Button>
-      </CardContent>
-    </Card>
+    <Section
+      title="Currency"
+      description="Your own money is kept in this currency, and every family's amounts are shown to you in it."
+    >
+      <Panel>
+        {isLoading ? (
+          <SkeletonBlock className="h-10 w-full sm:w-1/2" />
+        ) : (
+          <form
+            className="grid gap-4 sm:grid-cols-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              handleSave()
+            }}
+          >
+            <Field label="Personal currency">
+              {({ id, describedBy }) => (
+                <NativeSelect
+                  id={id}
+                  aria-describedby={describedBy}
+                  value={personalCurrency}
+                  onChange={(event) => {
+                    setPersonalCurrency(event.target.value)
+                    setConvertAmounts(true)
+                  }}
+                >
+                  {!listed && personalCurrency && (
+                    <option value={personalCurrency}>{personalCurrency}</option>
+                  )}
+                  {currencyOptions.map((c) => (
+                    <option key={c.code} value={c.code}>{c.label}</option>
+                  ))}
+                </NativeSelect>
+              )}
+            </Field>
+            {savedCurrency && personalCurrency !== savedCurrency && (
+              <ConvertAmountsOption
+                from={savedCurrency}
+                to={personalCurrency}
+                sample={savings?.totalSavings == null ? null : Number(savings.totalSavings)}
+                checked={convertAmounts}
+                onCheckedChange={setConvertAmounts}
+              />
+            )}
+            <div className="form-actions sm:col-span-2">
+              <Button type="submit" disabled={update.isPending}>
+                {update.isPending && <Loader2Icon className="motion-safe:animate-spin" aria-hidden />}
+                Save currency
+              </Button>
+            </div>
+          </form>
+        )}
+      </Panel>
+    </Section>
   )
 }
 
@@ -216,16 +212,6 @@ function ProfileSection() {
     if (user) form.reset({ name: user.name })
   }, [user, form])
 
-  if (isLoading) {
-    return (
-      <Card className="glass">
-        <CardContent className="space-y-4 pt-6">
-          <Skeleton className="h-10 w-full" />
-        </CardContent>
-      </Card>
-    )
-  }
-
   const onSubmit = form.handleSubmit((values) => {
     update.mutate(
       { displayName: values.name },
@@ -238,40 +224,41 @@ function ProfileSection() {
   })
 
   return (
-    <Card className="glass">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <UserIcon className="size-5 text-brand" />
-          User Details
-        </CardTitle>
-        <CardDescription>Update your display name.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Form {...form}>
-          <form onSubmit={onSubmit} className="space-y-4">
-            <FormField
-              control={form.control}
-              name="name"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Name</FormLabel>
-                  <FormControl>
-                    <Input {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <Button type="submit" disabled={update.isPending}>
-              {update.isPending && (
-                <Loader2Icon className="size-4 animate-spin mr-2" />
-              )}
-              Save display name
-            </Button>
-          </form>
-        </Form>
-      </CardContent>
-    </Card>
+    <Section title="Display name" description="How you appear to the other members of your families.">
+      <Panel>
+        {isLoading ? (
+          <SkeletonBlock className="h-10 w-full sm:w-1/2" />
+        ) : (
+          <Form {...form}>
+            <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="name"
+                render={({ field, fieldState }) => (
+                  <Field label="Name" error={fieldState.error?.message}>
+                    {({ id, describedBy, invalid }) => (
+                      <Input
+                        id={id}
+                        aria-describedby={describedBy}
+                        aria-invalid={invalid}
+                        autoComplete="name"
+                        {...field}
+                      />
+                    )}
+                  </Field>
+                )}
+              />
+              <div className="form-actions sm:col-span-2">
+                <Button type="submit" disabled={update.isPending}>
+                  {update.isPending && <Loader2Icon className="motion-safe:animate-spin" aria-hidden />}
+                  Save display name
+                </Button>
+              </div>
+            </form>
+          </Form>
+        )}
+      </Panel>
+    </Section>
   )
 }
 
@@ -279,30 +266,24 @@ function SsoAccountSection() {
   const { data: user } = useCurrentUser()
 
   return (
-    <Card className="glass">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <KeyIcon className="size-5 text-brand" />
-          Email and password
-        </CardTitle>
-        <CardDescription>
-          Sign-in credentials are owned by SSO. Family OS only stores your workspace profile.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <MailIcon className="size-4" />
-          {user?.email || 'Signed in via SSO'}
-        </p>
-        <div className="flex flex-wrap gap-2">
+    <Section
+      title="Email and password"
+      description="Sign-in is handled by your single sign-on account. Family OS only keeps your workspace profile."
+    >
+      <Panel className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-sm text-muted-foreground">Signed in as</p>
+          <p className="truncate text-sm font-medium">{user?.email || 'Signed in via SSO'}</p>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2 max-sm:[&>*]:flex-1">
+          <Button asChild variant="ghost">
+            <a href={sso.loginUrl('/profile')}>Sign in again</a>
+          </Button>
           <Button asChild variant="outline">
             <a href={sso.accountUrl()}>Open SSO account</a>
           </Button>
-          <Button asChild variant="ghost">
-            <a href={sso.loginUrl('/profile')}>Re-authenticate</a>
-          </Button>
         </div>
-      </CardContent>
-    </Card>
+      </Panel>
+    </Section>
   )
 }

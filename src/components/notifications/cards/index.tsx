@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { NotificationItem } from '#/lib/api'
 import { DefaultNotificationCard } from './default-notification-card'
 import { IncomeNotificationCard } from './income-notification-card'
@@ -13,10 +14,13 @@ export function NotificationCard({
   notification,
   onAction,
   pending,
+  extraActions,
 }: {
   notification: NotificationItem
   onAction: RunAction
   pending: boolean
+  /** Rendered at the end of the card's action row (e.g. "Mark read"). */
+  extraActions?: ReactNode
 }) {
   const jobType = notification.meta?.jobType ?? notification.type
 
@@ -26,6 +30,7 @@ export function NotificationCard({
         notification={notification}
         onAction={onAction}
         pending={pending}
+        extraActions={extraActions}
       />
     )
   }
@@ -35,6 +40,7 @@ export function NotificationCard({
       notification={notification}
       onAction={onAction}
       pending={pending}
+      extraActions={extraActions}
     />
   )
 }

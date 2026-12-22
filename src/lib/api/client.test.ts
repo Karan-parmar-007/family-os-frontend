@@ -5,12 +5,13 @@ const ssoMock = vi.hoisted(() => ({
   getSession: vi.fn(),
   redirectToLogin: vi.fn<(returnTo?: string) => void>(),
   csrfToken: vi.fn<() => string | null>(),
+  onSessionChange: vi.fn(),
 }))
 
 vi.mock('#/lib/sso', () => ({ sso: ssoMock, SSO_APP_ID: 'familyos' }))
 
 const { ApiError, apiFetch } = await import('./client')
-const { resolveSession } = await import('#/lib/auth/session')
+const { invalidateSession, resolveSession } = await import('#/lib/auth/session')
 
 const fetchMock = vi.fn<typeof fetch>()
 
@@ -34,6 +35,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.resetAllMocks()
+  invalidateSession()
 })
 
 describe('apiFetch 401 handling', () => {
@@ -107,5 +109,42 @@ describe('resolveSession', () => {
     expect(ssoMock.getSession).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(String(fetchMock.mock.calls[0][0])).toContain('/api/familyos/auth/session')
+  })
+
+  it('remembers a signed-in session with a profile, so guards do not refetch on every navigation', async () => {
+    const user = { id: 'u1', email: 'u@test.com', role_name: 'user', app_roles: {} }
+    const profile = { id: 'p1', displayName: 'U', personalCurrency: 'INR', timezone: 'Asia/Kolkata', maxFamilyMemberships: 2 }
+    ssoMock.getSession.mockResolvedValue({ authenticated: true, user, session_id: 's1' })
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(json(200, { authenticated: true, isOwner: false, isAdmin: false, profile })),
+    )
+
+    const first = await resolveSession()
+    const second = await resolveSession()
+    expect(second).toBe(first)
+    expect(ssoMock.getSession).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Sign-out, a profile change, or an explicit fresh lookup all ask again.
+    invalidateSession()
+    await resolveSession()
+    expect(ssoMock.getSession).toHaveBeenCalledTimes(2)
+    await resolveSession({ fresh: true })
+    expect(ssoMock.getSession).toHaveBeenCalledTimes(3)
+  })
+
+  it('never remembers a signed-out or profile-less answer', async () => {
+    ssoMock.getSession.mockResolvedValue({ authenticated: false, user: null, session_id: null })
+    await resolveSession()
+    await resolveSession()
+    expect(ssoMock.getSession).toHaveBeenCalledTimes(2)
+
+    ssoMock.getSession.mockResolvedValue({ authenticated: true, user: { id: 'u1' }, session_id: 's1' })
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(json(200, { authenticated: true, isOwner: false, isAdmin: false, profile: null })),
+    )
+    await resolveSession()
+    await resolveSession()
+    expect(ssoMock.getSession).toHaveBeenCalledTimes(4)
   })
 })

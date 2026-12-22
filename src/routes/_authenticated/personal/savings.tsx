@@ -1,10 +1,11 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { PiggyBankIcon } from 'lucide-react'
 import { AppShell } from '#/components/layout/app-shell'
-import { BentoCard, BentoGrid } from '#/components/bento/bento'
+import { PageHeader, Section } from '#/components/app/page'
+import { EmptyState, ErrorState, SkeletonRows } from '#/components/app/states'
 import { LedgerTable } from '#/components/savings/ledger-table'
 import { GlobalSavingsCard } from '#/components/savings/global-savings-card'
+import { Button } from '#/components/ui/button'
 import { ListPagination } from '#/components/ui/list-pagination'
 import { usePersonalSavingsLedger } from '#/hooks/api/use-savings'
 import type { SavingsLedgerEntry } from '#/lib/api'
@@ -17,7 +18,12 @@ export const Route = createFileRoute('/_authenticated/personal/savings')({
 
 function PersonalSavingsPage() {
   const [ledgerPage, setLedgerPage] = useState(1)
-  const { data: ledger } = usePersonalSavingsLedger(ledgerPage, LEDGER_PAGE_SIZE, true)
+  const {
+    data: ledger,
+    isLoading,
+    isError,
+    refetch,
+  } = usePersonalSavingsLedger(ledgerPage, LEDGER_PAGE_SIZE, true)
   const items = (ledger?.items ?? []) as SavingsLedgerEntry[]
   const ledgerTotal = ledger?.total ?? 0
   const rawPages =
@@ -28,40 +34,40 @@ function PersonalSavingsPage() {
 
   return (
     <AppShell>
-      <div className="mb-6">
-        <div>
-          <p className="font-mono text-xs uppercase tracking-wider text-mint-400 mb-1">Personal</p>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl text-slate-100">
-            Savings & Ledger
-          </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Personal pool · origin set at setup · no manual adjust
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Savings"
+        description="Your personal pool and every movement that changed it."
+      />
 
-      <BentoGrid className="mb-6">
-        <BentoCard colSpan={2}>
-          <GlobalSavingsCard />
-        </BentoCard>
-      </BentoGrid>
+      <div className="space-y-6 sm:space-y-8">
+        <GlobalSavingsCard />
 
-      <div className="rounded-2xl border border-navy-800 bg-navy-900/60 p-5">
-        <div className="mb-4 flex items-center gap-2">
-          <PiggyBankIcon className="size-4 text-mint-400" />
-          <h2 className="text-lg font-semibold text-slate-100">Activity Ledger</h2>
-        </div>
-        <p className="text-xs text-slate-400 mb-4">
-          Chronological IN/OUT movements for your personal pool.
-        </p>
-        <LedgerTable items={items} />
-        <ListPagination
-          page={ledgerPage}
-          totalPages={ledgerTotalPages}
-          total={ledgerTotal}
-          pageSize={LEDGER_PAGE_SIZE}
-          onPageChange={setLedgerPage}
-        />
+        <Section title="Ledger" description="Money in and out of your pool, newest first.">
+          {isLoading && <SkeletonRows rows={8} />}
+          {isError && (
+            <ErrorState title="The ledger could not be loaded" onRetry={() => void refetch()} />
+          )}
+          {ledger && items.length === 0 && (
+            <EmptyState
+              title="No movements yet"
+              action={
+                <Button variant="outline" asChild>
+                  <Link to="/personal/income">Add income</Link>
+                </Button>
+              }
+            >
+              Income and expenses are listed here as they are recorded.
+            </EmptyState>
+          )}
+          {ledger && items.length > 0 && <LedgerTable items={items} />}
+          <ListPagination
+            page={ledgerPage}
+            totalPages={ledgerTotalPages}
+            total={ledgerTotal}
+            pageSize={LEDGER_PAGE_SIZE}
+            onPageChange={setLedgerPage}
+          />
+        </Section>
       </div>
     </AppShell>
   )

@@ -16,7 +16,6 @@ export interface AdminUserSummary {
   displayName: string
   personalCurrency: string
   timezone: string
-  personalCode: string
   maxFamilyMemberships: number
   familyCount: number
   families: AdminUserFamilyItem[]

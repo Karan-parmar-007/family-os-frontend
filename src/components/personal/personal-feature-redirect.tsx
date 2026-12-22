@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useEffect } from "react"
 import { AppShell } from "#/components/layout/app-shell"
+import { EmptyState, SkeletonBlock } from "#/components/app/states"
 import { Button } from "#/components/ui/button"
 import { usePersonalFamilyId } from "#/hooks/use-personal-family-id"
 import { setStoredWorkspace } from "#/lib/app-context"
@@ -41,23 +42,30 @@ export function PersonalFeatureRedirect({ feature }: { feature: PersonalFeature 
   if (!familyId) {
     return (
       <AppShell>
-        <div className="mx-auto max-w-md space-y-4 rounded-2xl border border-border p-6 text-center">
-          <h1 className="text-xl font-semibold">Join a family first</h1>
-          <p className="text-sm text-muted-foreground">
-            Personal features use your household for categories and context. Create or join a
-            family, then come back here.
-          </p>
-          <Button asChild>
-            <Link to="/families">Go to Families</Link>
-          </Button>
-        </div>
+        <EmptyState
+          title="Join a family first"
+          className="mx-auto max-w-md"
+          action={
+            <Button asChild>
+              <Link to="/families">Go to families</Link>
+            </Button>
+          }
+        >
+          Personal features use your household for categories and context. Create or join a family,
+          then come back here.
+        </EmptyState>
       </AppShell>
     )
   }
 
+  // The next screen draws its own header; hold its shape for the moment the redirect takes.
   return (
     <AppShell familyId={familyId}>
-      <p className="text-sm text-muted-foreground">Opening personal {feature.replace("-", " ")}…</p>
+      <SkeletonBlock className="mb-8 h-9 w-56" />
+      <p role="status" className="sr-only">
+        Opening personal {feature.replace("-", " ")}
+      </p>
+      <SkeletonBlock className="h-24 w-full" />
     </AppShell>
   )
 }

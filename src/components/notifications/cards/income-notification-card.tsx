@@ -1,11 +1,12 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { Loader2Icon } from 'lucide-react'
-import { Badge } from '#/components/ui/badge'
+import { Field } from '#/components/app/field'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
-import { Label } from '#/components/ui/label'
 import type { NotificationItem } from '#/lib/api'
 import { ACTION_LABELS } from './action-labels'
+import { MoreActionsMenu, NotificationActions, NotificationRow } from './notification-row'
 
 type RunAction = (
   notification: NotificationItem,
@@ -18,10 +19,13 @@ export function IncomeNotificationCard({
   notification,
   onAction,
   pending,
+  extraActions,
 }: {
   notification: NotificationItem
   onAction: RunAction
   pending: boolean
+  /** Rendered at the end of the action row (e.g. "Mark read"). */
+  extraActions?: ReactNode
 }) {
   const [amount, setAmount] = useState(notification.meta?.amount ?? '')
   const splits = notification.meta?.incomeSplits ?? []
@@ -29,6 +33,7 @@ export function IncomeNotificationCard({
     splits.map((s) => ({ familyId: s.familyId, amount: s.amount })),
   )
   const [personal, setPersonal] = useState(notification.meta?.personalAmount ?? '0')
+  const [adjusting, setAdjusting] = useState(false)
 
   const submitAdjust = () => {
     onAction(notification, 'ADJUST_AMOUNT', undefined, {
@@ -38,71 +43,90 @@ export function IncomeNotificationCard({
     })
   }
 
-  return (
-    <div className="rounded-xl border border-border px-4 py-3 text-sm">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <p className="font-medium">{notification.title}</p>
-          <p className="mt-1 text-muted-foreground">{notification.body}</p>
-        </div>
-        <Badge variant="secondary" className="shrink-0 text-xs font-normal">
-          {notification.status}
-        </Badge>
-      </div>
+  const others = notification.allowedActions.filter((a) => !['ACCEPT', 'ADJUST_AMOUNT'].includes(a))
+  const unread = notification.status === 'UNREAD'
 
-      {notification.status === 'UNREAD' && (
-        <div className="mt-4 space-y-3">
-          <div>
-            <Label htmlFor={`amt-${notification.id}`}>Amount received</Label>
-            <Input
-              id={`amt-${notification.id}`}
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-            />
-          </div>
-          {allocations.map((row, idx) => (
-            <div key={row.familyId}>
-              <Label>
-                {splits[idx]?.familyName ?? 'Family'} allocation
-              </Label>
+  return (
+    <NotificationRow notification={notification}>
+      {unread && adjusting && (
+        <div className="mt-3 grid max-w-xl gap-3 sm:grid-cols-2">
+          <Field label="Amount received">
+            {({ id, describedBy }) => (
               <Input
-                value={row.amount}
-                onChange={(e) => {
-                  const next = [...allocations]
-                  next[idx] = { ...row, amount: e.target.value }
-                  setAllocations(next)
-                }}
+                id={id}
+                aria-describedby={describedBy}
+                inputMode="decimal"
+                className="fig"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
               />
-            </div>
+            )}
+          </Field>
+          {allocations.map((row, idx) => (
+            <Field key={row.familyId} label={`${splits[idx]?.familyName ?? 'Family'} share`}>
+              {({ id, describedBy }) => (
+                <Input
+                  id={id}
+                  aria-describedby={describedBy}
+                  inputMode="decimal"
+                  className="fig"
+                  value={row.amount}
+                  onChange={(e) => {
+                    const next = [...allocations]
+                    next[idx] = { ...row, amount: e.target.value }
+                    setAllocations(next)
+                  }}
+                />
+              )}
+            </Field>
           ))}
-          <div>
-            <Label>Personal amount</Label>
-            <Input value={personal} onChange={(e) => setPersonal(e.target.value)} />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={pending} onClick={() => onAction(notification, 'ACCEPT')}>
-              {ACTION_LABELS.ACCEPT.label}
-            </Button>
-            <Button size="sm" variant="outline" disabled={pending} onClick={submitAdjust}>
-              {pending && <Loader2Icon className="mr-1.5 size-3.5 animate-spin" />}
-              {ACTION_LABELS.ADJUST_AMOUNT.label}
-            </Button>
-            {notification.allowedActions
-              .filter((a) => !['ACCEPT', 'ADJUST_AMOUNT'].includes(a))
-              .map((action) => (
-                <Button
-                  key={action}
-                  size="sm"
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => onAction(notification, action)}
-                >
-                  {ACTION_LABELS[action]?.label ?? action}
-                </Button>
-              ))}
-          </div>
+          <Field label="Personal share">
+            {({ id, describedBy }) => (
+              <Input
+                id={id}
+                aria-describedby={describedBy}
+                inputMode="decimal"
+                className="fig"
+                value={personal}
+                onChange={(e) => setPersonal(e.target.value)}
+              />
+            )}
+          </Field>
         </div>
       )}
-    </div>
+
+      {(unread || extraActions) && (
+        <NotificationActions>
+          {unread && adjusting && (
+            <>
+              <Button size="sm" disabled={pending} onClick={submitAdjust}>
+                {pending && <Loader2Icon className="animate-spin" aria-hidden />}
+                Save this amount
+              </Button>
+              <Button size="sm" variant="ghost" disabled={pending} onClick={() => setAdjusting(false)}>
+                Cancel
+              </Button>
+            </>
+          )}
+          {unread && !adjusting && (
+            <>
+              <Button size="sm" disabled={pending} onClick={() => onAction(notification, 'ACCEPT')}>
+                {pending && <Loader2Icon className="animate-spin" aria-hidden />}
+                {ACTION_LABELS.ACCEPT.label}
+              </Button>
+              <Button size="sm" variant="outline" disabled={pending} onClick={() => setAdjusting(true)}>
+                {ACTION_LABELS.ADJUST_AMOUNT.label}
+              </Button>
+              <MoreActionsMenu
+                actions={others}
+                disabled={pending}
+                onSelect={(action) => onAction(notification, action)}
+              />
+            </>
+          )}
+          {extraActions}
+        </NotificationActions>
+      )}
+    </NotificationRow>
   )
 }

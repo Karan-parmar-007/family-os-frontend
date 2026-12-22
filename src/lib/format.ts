@@ -1,16 +1,3 @@
-/** Display currency from the signed-in user's preferred_currency (synced on auth load). */
-let displayCurrency = 'INR'
-
-export function setDisplayCurrency(code: string | null | undefined) {
-  if (code && code.trim()) {
-    displayCurrency = code.trim().toUpperCase()
-  }
-}
-
-export function getDisplayCurrency() {
-  return displayCurrency
-}
-
 function localeForCurrency(currencyCode: string) {
   if (currencyCode === 'INR') return 'en-IN'
   if (currencyCode === 'EUR') return 'en-IE'
@@ -20,9 +7,9 @@ function localeForCurrency(currencyCode: string) {
 
 export function formatCurrency(
   value: number,
-  opts: { compact?: boolean; currency?: string } = {},
+  opts: { currency: string; compact?: boolean },
 ) {
-  const currencyCode = (opts.currency || displayCurrency || 'INR').toUpperCase()
+  const currencyCode = opts.currency.toUpperCase()
   return new Intl.NumberFormat(localeForCurrency(currencyCode), {
     style: 'currency',
     currency: currencyCode,

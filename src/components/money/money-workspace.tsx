@@ -1,10 +1,31 @@
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import {
+  DownloadIcon,
+  MoreHorizontalIcon,
+  PaperclipIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+} from 'lucide-react'
+import { Field } from '#/components/app/field'
+import { ListPanel, ListRow } from '#/components/app/list'
+import { Money } from '#/components/app/money'
+import { FilterBar, PageHeader, Panel, Section } from '#/components/app/page'
+import { Stat, StatRow } from '#/components/app/stat'
+import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows, SkeletonStats } from '#/components/app/states'
 import { Button } from '#/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '#/components/ui/dropdown-menu'
 import { Input } from '#/components/ui/input'
-import { Label } from '#/components/ui/label'
 import { PageBar } from '#/components/ui/list-pagination'
-import { FosModalOverlay } from '#/components/ui/fos-modal'
+import { FosModalOverlay, FosModalPanel } from '#/components/ui/fos-modal'
+import { NativeSelect } from '#/components/ui/native-select'
 import { CategoryManageButton } from '#/components/common/category-manager'
 import { MoneyEntryDialog, type EntryDialogMode } from '#/components/money/money-entry-dialog'
 import { frequencyLabel, perMonth } from '#/components/common/frequency-selector'
@@ -24,26 +45,7 @@ import { documentsApi } from '#/lib/api/endpoints/documents'
 import type { Page } from '#/lib/api/pagination'
 import { usePagination } from '#/lib/api/pagination'
 import { formatDate, inputToEndOfDayIso, inputToIso } from '#/lib/dates'
-import { formatCurrency } from '#/lib/format'
 import { useDebounced } from '#/hooks/use-debounced'
-import {
-  CalendarIcon,
-  ClockIcon,
-  DownloadIcon,
-  Edit2Icon,
-  ExternalLinkIcon,
-  FilterIcon,
-  HistoryIcon,
-  PaperclipIcon,
-  PauseIcon,
-  PlayIcon,
-  PlusIcon,
-  ReceiptIcon,
-  RepeatIcon,
-  Trash2Icon,
-  TrendingUpIcon,
-  UsersIcon,
-} from 'lucide-react'
 
 interface MoneyWorkspaceProps {
   kind: MoneyKind
@@ -53,6 +55,14 @@ interface MoneyWorkspaceProps {
 
 type Timeline = 'all' | '7d' | '30d' | '90d' | 'month' | 'custom'
 type SourceFilter = '' | 'ONE_TIME' | 'RECURRING'
+type PendingDelete = { title: string; label: string; run: () => Promise<unknown> }
+
+/** "Nov 18" this year, "Nov 18, 2025" otherwise: the ledger reads by day. */
+function shortDate(iso: string) {
+  const d = new Date(iso)
+  const sameYear = d.getFullYear() === new Date().getFullYear()
+  return d.toLocaleDateString(undefined, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })
+}
 
 function daysAgoIso(days: number) {
   const d = new Date()
@@ -132,13 +142,22 @@ export function MoneyWorkspace({ kind, familyId, isPersonal }: MoneyWorkspacePro
   const docUrl = (docId: string) =>
     isPersonal || !familyId ? documentsApi.userContentUrl(docId) : documentsApi.contentUrl(familyId, docId)
 
-  const confirmDelete = async (label: string, run: () => Promise<unknown>) => {
-    if (!confirm(label)) return
+  // Deleting asks first in an in-app dialog; on confirm it runs exactly as before.
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null)
+  const [removing, setRemoving] = useState(false)
+  const confirmDelete = (label: string, run: () => Promise<unknown>, title = 'Delete this entry?') =>
+    setPendingDelete({ title, label, run })
+  const runPendingDelete = async () => {
+    if (!pendingDelete) return
+    setRemoving(true)
     try {
-      await run()
+      await pendingDelete.run()
       toast.success('Removed')
+      setPendingDelete(null)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not remove it')
+    } finally {
+      setRemoving(false)
     }
   }
 
@@ -206,395 +225,394 @@ export function MoneyWorkspace({ kind, familyId, isPersonal }: MoneyWorkspacePro
     }
   }
 
-  const accent = isIncome ? 'text-[#64ffda]' : 'text-[#f87171]'
-  const buttonClass = isIncome
-    ? 'bg-[#64ffda] text-[#0a192f] hover:bg-[#64ffda]/90'
-    : 'bg-[#f87171] text-[#0a192f] hover:bg-[#f87171]/90'
+  const sign = (value: number) => (isIncome ? value : -value)
+  const noun = isIncome ? 'income' : 'expense'
+  const addLabel = `Add ${noun}`
+  const title = `${isPersonal ? 'Personal' : 'Family'} ${isIncome ? 'income' : 'expenses'}`
+  const filtered = Boolean(q || source || categoryId || timeline !== 'all')
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 pb-12">
-      <div className="flex flex-col gap-3 border-b border-[#233554] pb-5 md:flex-row md:items-center md:justify-between">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            {isIncome ? (
-              <TrendingUpIcon className="h-6 w-6 text-[#64ffda]" />
+    <div>
+      <PageHeader
+        title={title}
+        description="One-time entries post immediately. Recurring ones post at 18:00 on each due date."
+        actions={
+          <>
+            <CategoryManageButton scope={scope} familyId={familyId} types={[kind]} />
+            <Button onClick={() => setDialog({ type: 'create' })}>
+              <PlusIcon aria-hidden />
+              {addLabel}
+            </Button>
+          </>
+        }
+      />
+
+      <div className="space-y-6 sm:space-y-8">
+        {overviewQuery.isPending ? (
+          <SkeletonStats count={3} />
+        ) : (
+          <StatRow className="max-sm:[&>*:last-child]:col-span-2 max-sm:[&>*:last-child]:border-l-0">
+            <Stat
+              label="Projected monthly"
+              value={overviewQuery.isError ? '—' : <Money value={sign(projected)} signed />}
+              hint={
+                overviewQuery.isError
+                  ? 'Recurring rules could not be loaded'
+                  : projectionCapped
+                    ? 'From the first 100 active rules'
+                    : 'From active recurring rules'
+              }
+            />
+            <Stat
+              label="Matching entries"
+              value={eventsQuery.isPending ? <SkeletonBlock className="mt-1 h-7 w-12" /> : eventsQuery.data?.total ?? 0}
+              hint={filtered ? 'With the filters below' : 'In the log, all time'}
+            />
+            <Stat
+              label="Recurring rules"
+              value={activeRules.length}
+              hint="Active"
+            />
+          </StatRow>
+        )}
+
+        <div className="grid gap-6 sm:gap-8 xl:grid-cols-[minmax(0,8fr)_minmax(0,4fr)] xl:items-start">
+          <Section
+            title="Recurring"
+            description={`${rulesQuery.data?.total ?? 0} ${rulesQuery.data?.total === 1 ? 'rule' : 'rules'}`}
+            action={
+              <Button variant="ghost" size="sm" onClick={() => setDialog({ type: 'create', recurring: true })}>
+                <PlusIcon aria-hidden />
+                Add recurring
+              </Button>
+            }
+            className="xl:order-2"
+          >
+            {rulesQuery.isLoading ? (
+              <SkeletonRows rows={2} />
+            ) : rulesQuery.isError ? (
+              <ErrorState title="The recurring rules could not be loaded" onRetry={() => void rulesQuery.refetch()} />
+            ) : rules.length === 0 ? (
+              <EmptyState
+                title={q ? 'No recurring rule matches this search' : `No recurring ${isIncome ? 'income' : 'expenses'} yet`}
+                action={
+                  <Button variant="outline" onClick={() => setDialog({ type: 'create', recurring: true })}>
+                    Add recurring {noun}
+                  </Button>
+                }
+              >
+                {isIncome ? 'Salary, rent received and dividends' : 'Rent, bills and subscriptions'} post into the log on their due date.
+              </EmptyState>
             ) : (
-              <ReceiptIcon className="h-6 w-6 text-[#f87171]" />
+              <>
+                <ListPanel>
+                  {rules.map((rule) => (
+                    <ListRow
+                      key={rule.id}
+                      onClick={() => (rule.canEdit ? setDialog({ type: 'rule', rule }) : setHistoryRule(rule))}
+                      title={rule.name}
+                      meta={
+                        <>
+                          <span>
+                            {frequencyLabel(rule.frequency, rule.everyN)}, next {shortDate(rule.nextRunAt)}
+                          </span>
+                          {rule.status === 'PAUSED' && <span className="font-medium text-warning">Paused</span>}
+                          {rule.debtId && <span>Debt EMI</span>}
+                          {rule.insuranceId && <span>Insurance</span>}
+                          {rule.documentId && (
+                            <span className="inline-flex items-center gap-0.5">
+                              <PaperclipIcon className="size-3" aria-hidden />
+                              <span className="sr-only">Has a document</span>
+                            </span>
+                          )}
+                        </>
+                      }
+                      value={<Money value={sign(rule.amount)} signed />}
+                      valueHint={categoryName(rule.categoryId) ?? `${rule.runCount} posted`}
+                      actions={
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" aria-label={`More for ${rule.name}`} className="text-muted-foreground">
+                              <MoreHorizontalIcon aria-hidden />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="min-w-48">
+                            <div className="px-2 py-1.5 text-xs text-muted-foreground">
+                              <p>Next on {formatDate(rule.nextRunAt)}, {rule.runCount} posted</p>
+                              {categoryName(rule.categoryId) && <p>Category: {categoryName(rule.categoryId)}</p>}
+                              {scope === 'FAMILY' && rule.parties.length > 0 && (
+                                <p>
+                                  {isIncome ? 'Earned by ' : 'Used by '}
+                                  {rule.parties.map((p) => (p.partyType === 'FAMILY' ? 'Household' : memberName(p.userId))).join(', ')}
+                                </p>
+                              )}
+                            </div>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onSelect={() => setHistoryRule(rule)}>Run history</DropdownMenuItem>
+                            {rule.documentId && (
+                              <DropdownMenuItem asChild>
+                                <a href={docUrl(rule.documentId)} target="_blank" rel="noreferrer">
+                                  Open document
+                                </a>
+                              </DropdownMenuItem>
+                            )}
+                            {rule.canEdit && (
+                              <>
+                                <DropdownMenuItem onSelect={() => setDialog({ type: 'rule', rule })}>
+                                  Edit future runs
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onSelect={() => setStatus(rule, rule.status === 'PAUSED' ? 'ACTIVE' : 'PAUSED')}
+                                >
+                                  {rule.status === 'PAUSED' ? 'Resume' : 'Pause'}
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onSelect={() =>
+                                    confirmDelete(
+                                      'Stop this recurring item? Past entries stay in the log.',
+                                      () => deleteRule.mutateAsync(rule.id),
+                                      `Delete "${rule.name}"?`,
+                                    )
+                                  }
+                                >
+                                  Delete
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      }
+                    />
+                  ))}
+                </ListPanel>
+                <PageBar state={rulesPage} data={rulesQuery.data} />
+              </>
             )}
-            <h1 className="text-2xl font-bold tracking-tight text-[#ccd6f6]">
-              {isPersonal ? (isIncome ? 'Personal Income' : 'Personal Expenses') : isIncome ? 'Family Income' : 'Family Expenses'}
-            </h1>
-          </div>
-          <p className="text-sm text-[#8892b0]">
-            One-time entries post immediately. Recurring ones post at 18:00 on each due date.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <CategoryManageButton scope={scope} familyId={familyId} types={[kind]} />
-          <Button onClick={() => setDialog({ type: 'create' })} className={`font-semibold shadow ${buttonClass}`}>
-            <PlusIcon className="mr-1.5 h-4 w-4" /> Add {isIncome ? 'Income' : 'Expense'}
-          </Button>
+          </Section>
+
+          <Section
+            title="Log"
+            action={
+              <Button type="button" variant="outline" size="sm" disabled={exporting} onClick={exportCsv}>
+                <DownloadIcon aria-hidden />
+                {exporting ? 'Exporting…' : 'Export CSV'}
+              </Button>
+            }
+            className="xl:order-1"
+          >
+            <FilterBar>
+              <Field label="Search" className="col-span-2 sm:flex-[2_1_14rem]">
+                {({ id }) => (
+                  <Input
+                    id={id}
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Name"
+                    className="pointer-coarse:h-11"
+                  />
+                )}
+              </Field>
+              <Field label="Source" className="sm:flex-[1_1_9rem]">
+                {({ id }) => (
+                  <NativeSelect
+                    id={id}
+                    value={source}
+                    onChange={(e) => setSource(e.target.value as SourceFilter)}
+                    className="pointer-coarse:h-11"
+                  >
+                    <option value="">All</option>
+                    <option value="ONE_TIME">One-time</option>
+                    <option value="RECURRING">Recurring runs</option>
+                  </NativeSelect>
+                )}
+              </Field>
+              <Field label="Category" className="sm:flex-[1_1_9rem]">
+                {({ id }) => (
+                  <NativeSelect
+                    id={id}
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                    className="pointer-coarse:h-11"
+                  >
+                    <option value="">All categories</option>
+                    {(categories?.items ?? []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                )}
+              </Field>
+              <Field label="Timeline" className="col-span-2 sm:flex-[1_1_9rem]">
+                {({ id }) => (
+                  <NativeSelect
+                    id={id}
+                    value={timeline}
+                    onChange={(e) => setTimeline(e.target.value as Timeline)}
+                    className="pointer-coarse:h-11"
+                  >
+                    <option value="all">All time</option>
+                    <option value="7d">Last 7 days</option>
+                    <option value="30d">Last 30 days</option>
+                    <option value="90d">Last 90 days</option>
+                    <option value="month">This month</option>
+                    <option value="custom">Custom range</option>
+                  </NativeSelect>
+                )}
+              </Field>
+              {timeline === 'custom' && (
+                <>
+                  <Field label="From" className="sm:flex-[1_1_9rem]">
+                    {({ id }) => (
+                      <Input id={id} type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+                    )}
+                  </Field>
+                  <Field label="To" className="sm:flex-[1_1_9rem]">
+                    {({ id }) => (
+                      <Input id={id} type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
+                    )}
+                  </Field>
+                </>
+              )}
+            </FilterBar>
+
+            {eventsQuery.isLoading ? (
+              <SkeletonRows rows={6} />
+            ) : eventsQuery.isError ? (
+              <ErrorState title="The log could not be loaded" onRetry={() => void eventsQuery.refetch()} />
+            ) : events.length === 0 ? (
+              <EmptyState
+                title={filtered ? 'Nothing matches these filters' : `No ${noun} logged yet`}
+                action={
+                  <Button variant="outline" onClick={() => setDialog({ type: 'create' })}>
+                    {addLabel}
+                  </Button>
+                }
+              >
+                One-time entries show up here immediately. Recurring ones appear after they post.
+              </EmptyState>
+            ) : (
+              <>
+                <Panel padded={false}>
+                  <table className="tbl">
+                    <thead>
+                      <tr>
+                        <th scope="col">Entry</th>
+                        <th scope="col" className="max-sm:hidden">Category</th>
+                        <th scope="col" className="max-sm:hidden">Date</th>
+                        <th scope="col" className="num">Amount</th>
+                        <th scope="col" className="w-0">
+                          <span className="sr-only">Actions</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {events.map((event) => {
+                        const cat = categoryName(event.categoryId)
+                        return (
+                          <tr key={event.id}>
+                            <td className="w-full max-w-0 sm:max-w-[18rem]">
+                              <span className="block truncate font-medium">{event.name}</span>
+                              <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                                <span className="min-w-0 truncate">
+                                  <span className="sm:hidden">
+                                    {shortDate(event.occurredAt)}
+                                    {cat ? `, ${cat}` : ''},{' '}
+                                  </span>
+                                  {event.ruleId ? 'Recurring' : 'One-time'}
+                                </span>
+                                {event.isOverdrawn && <span className="font-medium text-warning">Overdrawn</span>}
+                                {event.documentId && (
+                                  <a
+                                    href={docUrl(event.documentId)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-0.5 text-brand underline-offset-2 hover:underline"
+                                  >
+                                    <PaperclipIcon className="size-3" aria-hidden />
+                                    Document
+                                  </a>
+                                )}
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap text-muted-foreground max-sm:hidden">{cat ?? 'Uncategorised'}</td>
+                            <td className="whitespace-nowrap text-muted-foreground max-sm:hidden">
+                              {shortDate(event.occurredAt)}
+                            </td>
+                            <td className="num font-medium">
+                              <Money value={sign(event.amount)} signed />
+                            </td>
+                            <td className="!pl-0 !pr-1 sm:!pr-2">
+                              {event.canEdit && (
+                                <div className="flex justify-end">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => setDialog({ type: 'event', event })}
+                                    aria-label={`Edit ${event.name}`}
+                                    className="text-muted-foreground max-sm:hidden"
+                                  >
+                                    <PencilIcon aria-hidden />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() =>
+                                      confirmDelete('Remove this entry? Its effect on the balance is reversed.', () =>
+                                        deleteEvent.mutateAsync(event.id),
+                                      `Delete "${event.name}"?`)
+                                    }
+                                    aria-label={`Delete ${event.name}`}
+                                    className="text-muted-foreground max-sm:hidden"
+                                  >
+                                    <Trash2Icon aria-hidden />
+                                  </Button>
+                                  {/* On a phone the two actions fold into one menu to leave room for the name. */}
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label={`Actions for ${event.name}`}
+                                        className="text-muted-foreground sm:hidden"
+                                      >
+                                        <MoreHorizontalIcon aria-hidden />
+                                      </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                      <DropdownMenuItem onSelect={() => setDialog({ type: 'event', event })}>
+                                        Edit
+                                      </DropdownMenuItem>
+                                      <DropdownMenuItem
+                                        variant="destructive"
+                                        onSelect={() =>
+                                          confirmDelete('Remove this entry? Its effect on the balance is reversed.', () =>
+                                            deleteEvent.mutateAsync(event.id),
+                                          `Delete "${event.name}"?`)
+                                        }
+                                      >
+                                        Delete
+                                      </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </Panel>
+                <PageBar state={eventsPage} data={eventsQuery.data} />
+              </>
+            )}
+          </Section>
         </div>
       </div>
-
-      <section className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-[#233554]/80 bg-[#112240]/90 p-5">
-          <p className="text-xs font-medium text-[#8892b0]">Projected monthly (active)</p>
-          <p className={`mt-2 font-mono text-2xl font-bold ${accent}`}>{formatCurrency(projected)}</p>
-          {projectionCapped && <p className="mt-1 text-[11px] text-[#8892b0]">From the first 100 rules</p>}
-        </div>
-        <div className="rounded-2xl border border-[#233554]/80 bg-[#112240]/90 p-5">
-          <p className="text-xs font-medium text-[#8892b0]">Matching log entries</p>
-          <p className="mt-2 font-mono text-2xl font-bold text-[#ccd6f6]">{eventsQuery.data?.total ?? 0}</p>
-        </div>
-        <div className="rounded-2xl border border-[#233554]/80 bg-[#112240]/90 p-5">
-          <p className="text-xs font-medium text-[#8892b0]">Recurring rules</p>
-          <p className="mt-2 font-mono text-2xl font-bold text-[#ccd6f6]">
-            {activeRules.length}
-            <span className="ml-2 text-sm font-normal text-[#8892b0]">active</span>
-          </p>
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-[#ccd6f6]">
-            <RepeatIcon className="h-5 w-5 text-[#64ffda]" />
-            Recurring {isIncome ? 'income' : 'expenses'}
-          </h2>
-          <span className="text-xs text-[#8892b0]">{rulesQuery.data?.total ?? 0} total</span>
-        </div>
-
-        {rulesQuery.isLoading ? (
-          <p className="rounded-2xl border border-[#233554]/80 bg-[#112240]/70 p-8 text-center text-sm text-[#8892b0]">
-            Loading…
-          </p>
-        ) : rules.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[#233554] p-10 text-center text-[#8892b0]">
-            <RepeatIcon className="mx-auto mb-3 h-10 w-10 text-[#8892b0]/50" />
-            <p className="text-base font-semibold text-[#ccd6f6]">No recurring rules yet</p>
-            <p className="mt-1 text-sm">Salary, rent, and subscriptions post into the log on their due date.</p>
-          </div>
-        ) : (
-          <>
-            <div className="grid gap-4 md:grid-cols-2">
-              {rules.map((rule) => (
-                <article
-                  key={rule.id}
-                  className="flex flex-col justify-between rounded-2xl border border-[#233554]/90 bg-[#112240]/90 p-5"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-lg font-bold text-[#ccd6f6]">{rule.name}</h3>
-                          {categoryName(rule.categoryId) && (
-                            <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-slate-300">
-                              {categoryName(rule.categoryId)}
-                            </span>
-                          )}
-                          <span className="rounded-md bg-[#233554] px-2 py-0.5 text-[11px] font-semibold text-[#64ffda]">
-                            {frequencyLabel(rule.frequency, rule.everyN)}
-                          </span>
-                          {rule.status === 'PAUSED' && (
-                            <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
-                              Paused
-                            </span>
-                          )}
-                          {rule.debtId && (
-                            <span className="rounded-md bg-[#f87171]/15 px-2 py-0.5 text-[11px] font-semibold text-[#f87171]">
-                              Debt EMI
-                            </span>
-                          )}
-                          {rule.insuranceId && (
-                            <span className="rounded-md bg-cyan-500/15 px-2 py-0.5 text-[11px] font-semibold text-cyan-300">
-                              Insurance
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-1 text-xs text-[#8892b0]">
-                          Next: <strong className="text-[#ccd6f6]">{formatDate(rule.nextRunAt)}</strong>
-                          <span className="mx-1">·</span>
-                          {rule.runCount} posted
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {rule.documentId && (
-                          <a
-                            href={docUrl(rule.documentId)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="rounded-lg p-1.5 text-[#64ffda] hover:bg-[#172a45]"
-                            title="Document"
-                          >
-                            <PaperclipIcon className="h-4 w-4" />
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setHistoryRule(rule)}
-                          className="rounded-lg p-1.5 text-[#8892b0] hover:bg-[#172a45] hover:text-[#64ffda]"
-                          title="Run history"
-                        >
-                          <HistoryIcon className="h-4 w-4" />
-                        </button>
-                        {rule.canEdit && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setStatus(rule, rule.status === 'PAUSED' ? 'ACTIVE' : 'PAUSED')}
-                              className="rounded-lg p-1.5 text-[#8892b0] hover:bg-[#172a45] hover:text-[#64ffda]"
-                              title={rule.status === 'PAUSED' ? 'Resume' : 'Pause'}
-                            >
-                              {rule.status === 'PAUSED' ? <PlayIcon className="h-4 w-4" /> : <PauseIcon className="h-4 w-4" />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDialog({ type: 'rule', rule })}
-                              className="rounded-lg p-1.5 text-[#8892b0] hover:bg-[#172a45] hover:text-[#64ffda]"
-                              title="Edit future runs"
-                            >
-                              <Edit2Icon className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                confirmDelete('Stop this recurring item? Past entries stay in the log.', () =>
-                                  deleteRule.mutateAsync(rule.id),
-                                )
-                              }
-                              className="rounded-lg p-1.5 text-[#8892b0] hover:bg-[#172a45] hover:text-[#f87171]"
-                              title="Delete"
-                            >
-                              <Trash2Icon className="h-4 w-4" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    {scope === 'FAMILY' && rule.parties.length > 0 && (
-                      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs text-[#8892b0]">{isIncome ? 'Earned by:' : 'Used by:'}</span>
-                        {rule.parties.map((p) => (
-                          <span
-                            key={p.id}
-                            className="inline-flex items-center gap-1 rounded-full border border-[#233554] bg-[#0a192f] px-2 py-0.5 text-[11px] text-[#ccd6f6]"
-                          >
-                            <UsersIcon className="h-3 w-3 text-[#64ffda]" />
-                            {p.partyType === 'FAMILY' ? 'Household' : memberName(p.userId)}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="mt-5 flex items-center justify-between border-t border-[#233554]/60 pt-3">
-                    <span className="text-xs text-[#8892b0]">Each run</span>
-                    <span className={`font-mono text-xl font-bold ${accent}`}>
-                      {isIncome ? '+' : '−'}
-                      {formatCurrency(rule.amount)}
-                    </span>
-                  </div>
-                </article>
-              ))}
-            </div>
-            <PageBar state={rulesPage} data={rulesQuery.data} />
-          </>
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-[#ccd6f6]">
-            <ClockIcon className="h-5 w-5 text-[#64ffda]" />
-            Activity log
-          </h2>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={exporting}
-            onClick={exportCsv}
-            className="border-[#233554] text-[#ccd6f6] hover:border-[#64ffda]/40"
-          >
-            <DownloadIcon className="mr-1.5 h-4 w-4" />
-            {exporting ? 'Exporting…' : 'Export Excel'}
-          </Button>
-        </div>
-
-        <div className="space-y-3 rounded-2xl border border-[#233554]/80 bg-[#112240]/60 p-4">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#8892b0]">
-            <FilterIcon className="h-3.5 w-3.5" />
-            Filters
-          </div>
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <div>
-              <Label className="text-[11px] text-[#8892b0]">Search</Label>
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Name"
-                className="mt-1.5 rounded-xl border-[#233554] bg-[#0a192f] text-[#ccd6f6]"
-              />
-            </div>
-            <div>
-              <Label className="text-[11px] text-[#8892b0]">Source</Label>
-              <select
-                value={source}
-                onChange={(e) => setSource(e.target.value as SourceFilter)}
-                className="mt-1.5 w-full rounded-xl border border-[#233554] bg-[#0a192f] px-3 py-2 text-sm text-[#ccd6f6]"
-              >
-                <option value="">All</option>
-                <option value="ONE_TIME">One-time</option>
-                <option value="RECURRING">Recurring runs</option>
-              </select>
-            </div>
-            <div>
-              <Label className="text-[11px] text-[#8892b0]">Category</Label>
-              <select
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-[#233554] bg-[#0a192f] px-3 py-2 text-sm text-[#ccd6f6]"
-              >
-                <option value="">All categories</option>
-                {(categories?.items ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <Label className="text-[11px] text-[#8892b0]">Timeline</Label>
-              <select
-                value={timeline}
-                onChange={(e) => setTimeline(e.target.value as Timeline)}
-                className="mt-1.5 w-full rounded-xl border border-[#233554] bg-[#0a192f] px-3 py-2 text-sm text-[#ccd6f6]"
-              >
-                <option value="all">All time</option>
-                <option value="7d">Last 7 days</option>
-                <option value="30d">Last 30 days</option>
-                <option value="90d">Last 90 days</option>
-                <option value="month">This month</option>
-                <option value="custom">Custom range</option>
-              </select>
-            </div>
-            {timeline === 'custom' && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:col-span-2">
-                <div>
-                  <Label className="text-[11px] text-[#8892b0]">From</Label>
-                  <Input
-                    type="date"
-                    value={customFrom}
-                    onChange={(e) => setCustomFrom(e.target.value)}
-                    className="mt-1.5 rounded-xl border-[#233554] bg-[#0a192f] text-[#ccd6f6]"
-                  />
-                </div>
-                <div>
-                  <Label className="text-[11px] text-[#8892b0]">To</Label>
-                  <Input
-                    type="date"
-                    value={customTo}
-                    onChange={(e) => setCustomTo(e.target.value)}
-                    className="mt-1.5 rounded-xl border-[#233554] bg-[#0a192f] text-[#ccd6f6]"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {eventsQuery.isLoading ? (
-          <p className="rounded-2xl border border-[#233554]/80 bg-[#112240]/70 p-8 text-center text-sm text-[#8892b0]">
-            Loading…
-          </p>
-        ) : events.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[#233554] p-10 text-center text-[#8892b0]">
-            <ClockIcon className="mx-auto mb-3 h-10 w-10 text-[#8892b0]/50" />
-            <p className="text-base font-semibold text-[#ccd6f6]">No matching entries</p>
-            <p className="mt-1 text-sm">One-time entries show up immediately. Recurring ones appear after they post.</p>
-          </div>
-        ) : (
-          <>
-            <div className="grid gap-3">
-              {events.map((event) => (
-                <div
-                  key={event.id}
-                  className="flex items-center justify-between rounded-2xl border border-[#233554]/90 bg-[#112240]/90 p-4"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="font-bold text-[#ccd6f6]">{event.name}</h4>
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
-                          event.ruleId ? 'bg-[#64ffda]/15 text-[#64ffda]' : 'bg-[#233554] text-[#ccd6f6]'
-                        }`}
-                      >
-                        {event.ruleId ? 'Recurring' : 'One-time'}
-                      </span>
-                      {event.isOverdrawn && (
-                        <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                          Overdrawn
-                        </span>
-                      )}
-                      {categoryName(event.categoryId) && (
-                        <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-slate-300">
-                          {categoryName(event.categoryId)}
-                        </span>
-                      )}
-                      <span className="flex items-center gap-1 text-xs text-[#8892b0]">
-                        <CalendarIcon className="h-3 w-3" />
-                        {formatDate(event.occurredAt)}
-                      </span>
-                      {event.documentId && (
-                        <a
-                          href={docUrl(event.documentId)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-full bg-[#64ffda]/10 px-2 py-0.5 text-[10px] font-semibold text-[#64ffda]"
-                        >
-                          <PaperclipIcon className="h-2.5 w-2.5" />
-                          Document
-                          <ExternalLinkIcon className="h-2.5 w-2.5" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-3">
-                    <span className={`font-mono text-lg font-bold ${accent}`}>
-                      {isIncome ? '+' : '−'}
-                      {formatCurrency(event.amount)}
-                    </span>
-                    {event.canEdit && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setDialog({ type: 'event', event })}
-                          className="rounded-lg p-1.5 text-[#8892b0] hover:bg-[#172a45] hover:text-[#64ffda]"
-                          title="Edit"
-                        >
-                          <Edit2Icon className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            confirmDelete('Remove this entry? Its effect on the balance is reversed.', () =>
-                              deleteEvent.mutateAsync(event.id),
-                            )
-                          }
-                          className="rounded-lg p-1.5 text-[#8892b0] hover:bg-[#172a45] hover:text-[#f87171]"
-                          title="Delete"
-                        >
-                          <Trash2Icon className="h-4 w-4" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <PageBar state={eventsPage} data={eventsQuery.data} />
-          </>
-        )}
-      </section>
 
       {dialog && (
         <MoneyEntryDialog
@@ -609,28 +627,54 @@ export function MoneyWorkspace({ kind, familyId, isPersonal }: MoneyWorkspacePro
 
       {historyRule && (
         <FosModalOverlay>
-          <div className="my-auto w-full min-w-0 max-w-lg max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-2xl border border-[#233554]/90 bg-[#112240]/95 p-4 text-[#ccd6f6] sm:p-6">
-            <div className="flex items-start justify-between gap-3 border-b border-[#233554]/60 pb-3">
-              <div>
-                <h2 className="text-lg font-bold text-[#e6f1ff]">{historyRule.name}</h2>
-                <p className="text-xs text-[#8892b0]">Posted runs. Deleting one reverses that amount.</p>
+          <FosModalPanel
+            size="sm"
+            title={historyRule.name}
+            description="Posted runs. Deleting one from the log reverses that amount."
+            onClose={() => setHistoryRule(null)}
+          >
+            {historyQuery.isPending ? (
+              <div className="space-y-2" aria-hidden>
+                <SkeletonBlock className="h-9 w-full" />
+                <SkeletonBlock className="h-9 w-full" />
               </div>
-              <Button type="button" variant="outline" onClick={() => setHistoryRule(null)} className="border-[#233554]">
-                Close
-              </Button>
-            </div>
-            <ul className="mt-4 space-y-2">
-              {(historyQuery.data?.items ?? []).map((event) => (
-                <li key={event.id} className="flex items-center justify-between rounded-xl border border-[#233554] px-3 py-2 text-sm">
-                  <span>{formatDate(event.occurredAt)}</span>
-                  <span className={`font-mono ${accent}`}>{formatCurrency(event.amount)}</span>
-                </li>
-              ))}
-              {historyQuery.isSuccess && (historyQuery.data?.items.length ?? 0) === 0 && (
-                <li className="text-sm text-[#8892b0]">Nothing posted yet.</li>
-              )}
-            </ul>
-          </div>
+            ) : historyQuery.isError ? (
+              <ErrorState title="The run history could not be loaded" onRetry={() => void historyQuery.refetch()} />
+            ) : (historyQuery.data?.items.length ?? 0) === 0 ? (
+              <p className="text-sm text-muted-foreground">Nothing posted yet. The next run is on {formatDate(historyRule.nextRunAt)}.</p>
+            ) : (
+              <ul className="divide-y divide-border border-y border-border">
+                {(historyQuery.data?.items ?? []).map((event) => (
+                  <li key={event.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                    <span className="text-muted-foreground">{formatDate(event.occurredAt)}</span>
+                    <Money value={sign(event.amount)} signed className="font-medium" />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </FosModalPanel>
+        </FosModalOverlay>
+      )}
+
+      {pendingDelete && (
+        <FosModalOverlay>
+          <FosModalPanel
+            size="sm"
+            title={pendingDelete.title}
+            onClose={removing ? undefined : () => setPendingDelete(null)}
+            footer={
+              <>
+                <Button variant="outline" onClick={() => setPendingDelete(null)} disabled={removing}>
+                  Cancel
+                </Button>
+                <Button variant="destructive" onClick={() => void runPendingDelete()} disabled={removing}>
+                  {removing ? 'Deleting…' : 'Delete'}
+                </Button>
+              </>
+            }
+          >
+            <p className="text-sm text-muted-foreground">{pendingDelete.label}</p>
+          </FosModalPanel>
         </FosModalOverlay>
       )}
     </div>

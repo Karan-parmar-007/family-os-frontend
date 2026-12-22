@@ -23,16 +23,13 @@ import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
 import { Route as AuthenticatedVaultFamilyIdRouteImport } from './routes/_authenticated/vault.$familyId'
 import { Route as AuthenticatedUpcomingFamilyIdRouteImport } from './routes/_authenticated/upcoming.$familyId'
-import { Route as AuthenticatedTransfersFamilyIdRouteImport } from './routes/_authenticated/transfers.$familyId'
 import { Route as AuthenticatedSettingsFamilyIdRouteImport } from './routes/_authenticated/settings.$familyId'
 import { Route as AuthenticatedSavingsFamilyIdRouteImport } from './routes/_authenticated/savings.$familyId'
 import { Route as AuthenticatedPersonalVaultRouteImport } from './routes/_authenticated/personal/vault'
 import { Route as AuthenticatedPersonalUpcomingRouteImport } from './routes/_authenticated/personal/upcoming'
-import { Route as AuthenticatedPersonalTransfersRouteImport } from './routes/_authenticated/personal/transfers'
 import { Route as AuthenticatedPersonalSavingsRouteImport } from './routes/_authenticated/personal/savings'
 import { Route as AuthenticatedPersonalInsuranceRouteImport } from './routes/_authenticated/personal/insurance'
 import { Route as AuthenticatedPersonalIncomeRouteImport } from './routes/_authenticated/personal/income'
-import { Route as AuthenticatedPersonalFriendsRouteImport } from './routes/_authenticated/personal/friends'
 import { Route as AuthenticatedPersonalExpensesRouteImport } from './routes/_authenticated/personal/expenses'
 import { Route as AuthenticatedPersonalDebtsRouteImport } from './routes/_authenticated/personal/debts'
 import { Route as AuthenticatedPersonalDashboardRouteImport } from './routes/_authenticated/personal/dashboard'
@@ -119,12 +116,6 @@ const AuthenticatedUpcomingFamilyIdRoute =
     path: '/upcoming/$familyId',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
-const AuthenticatedTransfersFamilyIdRoute =
-  AuthenticatedTransfersFamilyIdRouteImport.update({
-    id: '/transfers/$familyId',
-    path: '/transfers/$familyId',
-    getParentRoute: () => AuthenticatedRoute,
-  } as any)
 const AuthenticatedSettingsFamilyIdRoute =
   AuthenticatedSettingsFamilyIdRouteImport.update({
     id: '/settings/$familyId',
@@ -149,12 +140,6 @@ const AuthenticatedPersonalUpcomingRoute =
     path: '/personal/upcoming',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
-const AuthenticatedPersonalTransfersRoute =
-  AuthenticatedPersonalTransfersRouteImport.update({
-    id: '/personal/transfers',
-    path: '/personal/transfers',
-    getParentRoute: () => AuthenticatedRoute,
-  } as any)
 const AuthenticatedPersonalSavingsRoute =
   AuthenticatedPersonalSavingsRouteImport.update({
     id: '/personal/savings',
@@ -171,12 +156,6 @@ const AuthenticatedPersonalIncomeRoute =
   AuthenticatedPersonalIncomeRouteImport.update({
     id: '/personal/income',
     path: '/personal/income',
-    getParentRoute: () => AuthenticatedRoute,
-  } as any)
-const AuthenticatedPersonalFriendsRoute =
-  AuthenticatedPersonalFriendsRouteImport.update({
-    id: '/personal/friends',
-    path: '/personal/friends',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedPersonalExpensesRoute =
@@ -281,16 +260,13 @@ export interface FileRoutesByFullPath {
   '/personal/dashboard': typeof AuthenticatedPersonalDashboardRoute
   '/personal/debts': typeof AuthenticatedPersonalDebtsRoute
   '/personal/expenses': typeof AuthenticatedPersonalExpensesRoute
-  '/personal/friends': typeof AuthenticatedPersonalFriendsRoute
   '/personal/income': typeof AuthenticatedPersonalIncomeRoute
   '/personal/insurance': typeof AuthenticatedPersonalInsuranceRoute
   '/personal/savings': typeof AuthenticatedPersonalSavingsRoute
-  '/personal/transfers': typeof AuthenticatedPersonalTransfersRoute
   '/personal/upcoming': typeof AuthenticatedPersonalUpcomingRoute
   '/personal/vault': typeof AuthenticatedPersonalVaultRoute
   '/savings/$familyId': typeof AuthenticatedSavingsFamilyIdRoute
   '/settings/$familyId': typeof AuthenticatedSettingsFamilyIdRoute
-  '/transfers/$familyId': typeof AuthenticatedTransfersFamilyIdRoute
   '/upcoming/$familyId': typeof AuthenticatedUpcomingFamilyIdRoute
   '/vault/$familyId': typeof AuthenticatedVaultFamilyIdRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
@@ -318,16 +294,13 @@ export interface FileRoutesByTo {
   '/personal/dashboard': typeof AuthenticatedPersonalDashboardRoute
   '/personal/debts': typeof AuthenticatedPersonalDebtsRoute
   '/personal/expenses': typeof AuthenticatedPersonalExpensesRoute
-  '/personal/friends': typeof AuthenticatedPersonalFriendsRoute
   '/personal/income': typeof AuthenticatedPersonalIncomeRoute
   '/personal/insurance': typeof AuthenticatedPersonalInsuranceRoute
   '/personal/savings': typeof AuthenticatedPersonalSavingsRoute
-  '/personal/transfers': typeof AuthenticatedPersonalTransfersRoute
   '/personal/upcoming': typeof AuthenticatedPersonalUpcomingRoute
   '/personal/vault': typeof AuthenticatedPersonalVaultRoute
   '/savings/$familyId': typeof AuthenticatedSavingsFamilyIdRoute
   '/settings/$familyId': typeof AuthenticatedSettingsFamilyIdRoute
-  '/transfers/$familyId': typeof AuthenticatedTransfersFamilyIdRoute
   '/upcoming/$familyId': typeof AuthenticatedUpcomingFamilyIdRoute
   '/vault/$familyId': typeof AuthenticatedVaultFamilyIdRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
@@ -358,16 +331,13 @@ export interface FileRoutesById {
   '/_authenticated/personal/dashboard': typeof AuthenticatedPersonalDashboardRoute
   '/_authenticated/personal/debts': typeof AuthenticatedPersonalDebtsRoute
   '/_authenticated/personal/expenses': typeof AuthenticatedPersonalExpensesRoute
-  '/_authenticated/personal/friends': typeof AuthenticatedPersonalFriendsRoute
   '/_authenticated/personal/income': typeof AuthenticatedPersonalIncomeRoute
   '/_authenticated/personal/insurance': typeof AuthenticatedPersonalInsuranceRoute
   '/_authenticated/personal/savings': typeof AuthenticatedPersonalSavingsRoute
-  '/_authenticated/personal/transfers': typeof AuthenticatedPersonalTransfersRoute
   '/_authenticated/personal/upcoming': typeof AuthenticatedPersonalUpcomingRoute
   '/_authenticated/personal/vault': typeof AuthenticatedPersonalVaultRoute
   '/_authenticated/savings/$familyId': typeof AuthenticatedSavingsFamilyIdRoute
   '/_authenticated/settings/$familyId': typeof AuthenticatedSettingsFamilyIdRoute
-  '/_authenticated/transfers/$familyId': typeof AuthenticatedTransfersFamilyIdRoute
   '/_authenticated/upcoming/$familyId': typeof AuthenticatedUpcomingFamilyIdRoute
   '/_authenticated/vault/$familyId': typeof AuthenticatedVaultFamilyIdRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
@@ -398,16 +368,13 @@ export interface FileRouteTypes {
     | '/personal/dashboard'
     | '/personal/debts'
     | '/personal/expenses'
-    | '/personal/friends'
     | '/personal/income'
     | '/personal/insurance'
     | '/personal/savings'
-    | '/personal/transfers'
     | '/personal/upcoming'
     | '/personal/vault'
     | '/savings/$familyId'
     | '/settings/$familyId'
-    | '/transfers/$familyId'
     | '/upcoming/$familyId'
     | '/vault/$familyId'
     | '/admin/'
@@ -435,16 +402,13 @@ export interface FileRouteTypes {
     | '/personal/dashboard'
     | '/personal/debts'
     | '/personal/expenses'
-    | '/personal/friends'
     | '/personal/income'
     | '/personal/insurance'
     | '/personal/savings'
-    | '/personal/transfers'
     | '/personal/upcoming'
     | '/personal/vault'
     | '/savings/$familyId'
     | '/settings/$familyId'
-    | '/transfers/$familyId'
     | '/upcoming/$familyId'
     | '/vault/$familyId'
     | '/admin'
@@ -474,16 +438,13 @@ export interface FileRouteTypes {
     | '/_authenticated/personal/dashboard'
     | '/_authenticated/personal/debts'
     | '/_authenticated/personal/expenses'
-    | '/_authenticated/personal/friends'
     | '/_authenticated/personal/income'
     | '/_authenticated/personal/insurance'
     | '/_authenticated/personal/savings'
-    | '/_authenticated/personal/transfers'
     | '/_authenticated/personal/upcoming'
     | '/_authenticated/personal/vault'
     | '/_authenticated/savings/$familyId'
     | '/_authenticated/settings/$familyId'
-    | '/_authenticated/transfers/$familyId'
     | '/_authenticated/upcoming/$familyId'
     | '/_authenticated/vault/$familyId'
     | '/_authenticated/admin/'
@@ -599,13 +560,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedUpcomingFamilyIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
-    '/_authenticated/transfers/$familyId': {
-      id: '/_authenticated/transfers/$familyId'
-      path: '/transfers/$familyId'
-      fullPath: '/transfers/$familyId'
-      preLoaderRoute: typeof AuthenticatedTransfersFamilyIdRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
     '/_authenticated/settings/$familyId': {
       id: '/_authenticated/settings/$familyId'
       path: '/settings/$familyId'
@@ -634,13 +588,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPersonalUpcomingRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
-    '/_authenticated/personal/transfers': {
-      id: '/_authenticated/personal/transfers'
-      path: '/personal/transfers'
-      fullPath: '/personal/transfers'
-      preLoaderRoute: typeof AuthenticatedPersonalTransfersRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
     '/_authenticated/personal/savings': {
       id: '/_authenticated/personal/savings'
       path: '/personal/savings'
@@ -660,13 +607,6 @@ declare module '@tanstack/react-router' {
       path: '/personal/income'
       fullPath: '/personal/income'
       preLoaderRoute: typeof AuthenticatedPersonalIncomeRouteImport
-      parentRoute: typeof AuthenticatedRoute
-    }
-    '/_authenticated/personal/friends': {
-      id: '/_authenticated/personal/friends'
-      path: '/personal/friends'
-      fullPath: '/personal/friends'
-      preLoaderRoute: typeof AuthenticatedPersonalFriendsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/personal/expenses': {
@@ -795,16 +735,13 @@ interface AuthenticatedRouteChildren {
   AuthenticatedPersonalDashboardRoute: typeof AuthenticatedPersonalDashboardRoute
   AuthenticatedPersonalDebtsRoute: typeof AuthenticatedPersonalDebtsRoute
   AuthenticatedPersonalExpensesRoute: typeof AuthenticatedPersonalExpensesRoute
-  AuthenticatedPersonalFriendsRoute: typeof AuthenticatedPersonalFriendsRoute
   AuthenticatedPersonalIncomeRoute: typeof AuthenticatedPersonalIncomeRoute
   AuthenticatedPersonalInsuranceRoute: typeof AuthenticatedPersonalInsuranceRoute
   AuthenticatedPersonalSavingsRoute: typeof AuthenticatedPersonalSavingsRoute
-  AuthenticatedPersonalTransfersRoute: typeof AuthenticatedPersonalTransfersRoute
   AuthenticatedPersonalUpcomingRoute: typeof AuthenticatedPersonalUpcomingRoute
   AuthenticatedPersonalVaultRoute: typeof AuthenticatedPersonalVaultRoute
   AuthenticatedSavingsFamilyIdRoute: typeof AuthenticatedSavingsFamilyIdRoute
   AuthenticatedSettingsFamilyIdRoute: typeof AuthenticatedSettingsFamilyIdRoute
-  AuthenticatedTransfersFamilyIdRoute: typeof AuthenticatedTransfersFamilyIdRoute
   AuthenticatedUpcomingFamilyIdRoute: typeof AuthenticatedUpcomingFamilyIdRoute
   AuthenticatedVaultFamilyIdRoute: typeof AuthenticatedVaultFamilyIdRoute
 }
@@ -824,16 +761,13 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedPersonalDashboardRoute: AuthenticatedPersonalDashboardRoute,
   AuthenticatedPersonalDebtsRoute: AuthenticatedPersonalDebtsRoute,
   AuthenticatedPersonalExpensesRoute: AuthenticatedPersonalExpensesRoute,
-  AuthenticatedPersonalFriendsRoute: AuthenticatedPersonalFriendsRoute,
   AuthenticatedPersonalIncomeRoute: AuthenticatedPersonalIncomeRoute,
   AuthenticatedPersonalInsuranceRoute: AuthenticatedPersonalInsuranceRoute,
   AuthenticatedPersonalSavingsRoute: AuthenticatedPersonalSavingsRoute,
-  AuthenticatedPersonalTransfersRoute: AuthenticatedPersonalTransfersRoute,
   AuthenticatedPersonalUpcomingRoute: AuthenticatedPersonalUpcomingRoute,
   AuthenticatedPersonalVaultRoute: AuthenticatedPersonalVaultRoute,
   AuthenticatedSavingsFamilyIdRoute: AuthenticatedSavingsFamilyIdRoute,
   AuthenticatedSettingsFamilyIdRoute: AuthenticatedSettingsFamilyIdRoute,
-  AuthenticatedTransfersFamilyIdRoute: AuthenticatedTransfersFamilyIdRoute,
   AuthenticatedUpcomingFamilyIdRoute: AuthenticatedUpcomingFamilyIdRoute,
   AuthenticatedVaultFamilyIdRoute: AuthenticatedVaultFamilyIdRoute,
 }
